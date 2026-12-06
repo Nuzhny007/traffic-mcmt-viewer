@@ -13,6 +13,8 @@
     "perf": "node scripts/perf-smoke.mjs",
     "demo:record": "node scripts/record-demo.mjs",
     "demo:record:auburn": "node scripts/record-demo.mjs --scene auburn",
+    "demo:record:cityflow": "node scripts/record-demo.mjs --scene cityflow",
+    "demo:prepare:cityflow": "node scripts/prepare-cityflow-demo.mjs",
     "mock": "python mock/mock_server.py"
   },
   "dependencies": {

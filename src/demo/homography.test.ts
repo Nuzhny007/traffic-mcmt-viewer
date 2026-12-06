@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUBURN_DEMO, DEMO_GEO_POINTS, demoSceneFromSearch } from './demoData';
+import { AUBURN_DEMO, CITYFLOW_S02_DEMO, DEMO_GEO_POINTS, demoSceneFromSearch } from './demoData';
 import { applyHomography, homographyFromPoints } from './homography';
 
 describe('homographyFromPoints', () => {
@@ -50,6 +50,19 @@ describe('homographyFromPoints', () => {
       }
     }
   });
+
+  it('reproduces all four CityFlow S02 camera bindings', () => {
+    for (const camera of CITYFLOW_S02_DEMO.cameras) {
+      const h = homographyFromPoints(camera.geoPoints);
+      expect(h).not.toBeNull();
+      for (const { lon, lat, px, py } of camera.geoPoints) {
+        const point = applyHomography(h!, lon, lat);
+        // GT-derived control points are exact; allow far below one pixel.
+        expect(Math.abs(point.x - px) * camera.videoSize.width).toBeLessThan(0.1);
+        expect(Math.abs(point.y - py) * camera.videoSize.height).toBeLessThan(0.1);
+      }
+    }
+  });
 });
 
 describe('demoSceneFromSearch', () => {
@@ -57,6 +70,13 @@ describe('demoSceneFromSearch', () => {
     expect(demoSceneFromSearch('?demo=auburn').key).toBe('auburn');
     expect(demoSceneFromSearch('?demo=auburn').cameras).toHaveLength(2);
     expect(demoSceneFromSearch('?demo=auburn').cameras.map((c) => c.cameraId)).toEqual([1, 2]);
+  });
+
+  it('selects the four-camera CityFlow S02 scene', () => {
+    const scene = demoSceneFromSearch('?demo=cityflow');
+    expect(scene.key).toBe('cityflow');
+    expect(scene.cameras.map((camera) => camera.cameraId)).toEqual([6, 7, 8, 9]);
+    expect(scene.epochMs).toBe(30_000);
   });
 
   it('keeps the original single-camera demo for ?demo=1 and unknown values', () => {

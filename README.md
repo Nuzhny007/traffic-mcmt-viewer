@@ -89,7 +89,7 @@ npm.cmd run mock
 передавать коллегам. Без параметров в URL берётся последнее состояние из
 `localStorage`.
 
-## Демо-режим (`?demo=1`, `?demo=auburn`)
+## Демо-режим (`?demo=1`, `?demo=auburn`, `?demo=cityflow`)
 
 Одно окно 1920×1080 для записи демонстрационного ролика.
 
@@ -108,8 +108,54 @@ Toomer's Corner): два видео (`public/demo/auburn-cam-01.mp4` и
 `auburn-cam-02.mp4`) рядом, под ними общая карта и панель выбросов. Обе камеры
 экспортированы с общим `--geo-origin 32.606456,-85.481891` и одним
 `--start-epoch-ms`, поэтому их треки ложатся на одну карту, а видео
-синхронизируются по одним и тем же меткам времени; оверлей каждого видео
-показывает только треки своего `camera_id`.
+синхронизируются по одним и тем же меткам времени.
+
+Треклеты проходят кросс-камерную ассоциацию до записи: `trafficmcmt_associate`
+собирает полные треки MTT и склеивает один автомобиль на двух камерах в один
+`global_id`. Gateway получает карту идентичностей через `--global-ids`, поэтому:
+
+* на карте один маркер на автомобиль, а не по маркеру с каждой камеры;
+* в `tracks_update` приходят `views[]` — проекции одного `global_id` в каждую
+  камеру, и оверлей обоих видео показывает **один и тот же номер**;
+* вид камеры, которая перестала видеть объект, гаснет по своему TTL, не
+  удерживая чужую проекцию.
+
+Экспорт и ассоциация выполняются из репозитория TrafficMCMT:
+
+```powershell
+cd ..\TrafficMCMT
+powershell -ExecutionPolicy Bypass -File scripts/run_auburn_demo.ps1
+```
+
+Скрипт использует лучшие по качеству настройки, измеренные в проекте:
+YOLO26m (TensorRT FP16, conf 0.35), ByteTrack (0.3/0.3/0.8, buffer 30),
+res101_384 vehicle ReID (input 384×384, stride 25), robust-track filter и
+`--min-trace 15`. Подробный разбор старых и новых параметров —
+[`docs/auburn-demo-quality.md`](https://github.com/Nuzhny007/TrafficMCMT/blob/main/docs/auburn-demo-quality.md).
+
+`?demo=cityflow` — четыре синхронные камеры CityFlow validation S02
+(`c006..c009`): четыре видео в ряд, под ними общая карта и панель выбросов.
+Клипы обрезаны по общему окну 30–155 с с учётом смещений
+`cam_timestamp/S02.txt`, а экспорт выполнен с общим
+`--geo-origin 42.491916,-90.723723`, поэтому треки всех камер ложатся на одну
+карту. GT-треклеты проходят кросс-камерную ассоциацию
+(`associate_cluster.jsonl`, IDF1 0.991) и получают общий `global_id`: один
+автомобиль на всех четырёх видео подписан одинаково, а на карте даёт один
+маркер. Подготовка ассетов и запись:
+
+```powershell
+npm.cmd run demo:prepare:cityflow      # нарезка mp4 + gt_tracklets/global_ids
+npm.cmd run build
+npm.cmd run demo:record:cityflow       # → demo/cityflow-quad-demo.mp4
+```
+
+`scripts/prepare-cityflow-demo.mjs` читает исходные `vdo.avi` и артефакты
+TrafficMCMT (`build/datasets/cityflow_s02_map/gt_tracklets.jsonl`,
+`build/datasets/cityflow_s02_mtmc_384/associate_cluster.jsonl`), пишет
+`public/demo/cityflow-s02-c006..c009.mp4` (1280×720) и
+`build/datasets/cityflow_s02_demo/{gt_tracklets,global_ids}.jsonl`. Исходный
+датасет ожидается в `C:\work\dataset\CityFlow\archive\validation\S02`
+(переопределяется `--source`).
 
 Сценарий ведёт встроенный режиссёр (`src/demo/director.ts`): 0–35 с — только
 объекты и треки → 35–75 с — слой NOx поверх треков → 75–115 с — переключение
@@ -117,17 +163,21 @@ Toomer's Corner): два видео (`public/demo/auburn-cam-01.mp4` и
 
 ```powershell
 npm.cmd run build
-npm.cmd run demo:record          # Aire → demo/trafficmcmt-demo.mp4
-npm.cmd run demo:record:auburn   # Auburn (две камеры) → demo/auburn-dual-demo.mp4
+npm.cmd run demo:record            # Aire → demo/trafficmcmt-demo.mp4
+npm.cmd run demo:record:auburn     # Auburn (две камеры) → demo/auburn-dual-demo.mp4
+npm.cmd run demo:record:cityflow   # CityFlow (четыре камеры) → demo/cityflow-quad-demo.mp4
 ```
 
-Скрипт `scripts/record-demo.mjs` (`--scene aire|auburn`) сам поднимает
-`trafficmcmt_map_gateway` на экспорте сцены (для Aire — `cam-01-demo.jsonl`,
-~3 мин треклетов: `scripts/run_aire.ps1` c `-MaxFrames 5400`; для Auburn — два
-`--input`, `cam-01-demo.jsonl` + `cam-02-demo.jsonl`, конфиг
-`configs/map_feed_auburn_demo.yaml`), стартует `vite preview`, открывает окно
-Edge и снимает сценарий через CDP, собирая кадры в mp4 через ffmpeg.
-`--skip-gateway` — подключиться к уже запущенному.
+Скрипт `scripts/record-demo.mjs` (`--scene aire|auburn|cityflow`) сам
+поднимает `trafficmcmt_map_gateway` на экспорте сцены (для Aire —
+`cam-01-demo.jsonl`, ~3 мин треклетов: `scripts/run_aire.ps1` c
+`-MaxFrames 5400`; для Auburn — `build/datasets/auburn_demo_opt/cam-01.jsonl`
++ `cam-02.jsonl` и `global_ids.jsonl` от `scripts/run_auburn_demo.ps1`, конфиг
+`configs/map_feed_auburn_demo.yaml`; для CityFlow —
+`build/datasets/cityflow_s02_demo/gt_tracklets.jsonl` + `global_ids.jsonl`,
+конфиг `configs/map_feed_cityflow_s02.yaml`), стартует `vite preview`,
+открывает окно Edge и снимает сценарий через CDP, собирая кадры в mp4 через
+ffmpeg. `--skip-gateway` — подключиться к уже запущенному.
 
 ## Производительность
 
@@ -155,6 +205,8 @@ perf` падает. Пороги можно переопределить: `npm r
 | `npm run typecheck` | только проверка типов |
 | `npm test` | unit-тесты (Vitest) |
 | `npm run perf` | профиль производительности на 1000 треках (headless Edge) |
+| `npm run demo:prepare:cityflow` | нарезка CityFlow S02 mp4 и GT/global-id JSONL |
+| `npm run demo:record:cityflow` | запись четырёхкамерного CityFlow-демо |
 | `npm run mock` | mock WebSocket-сервер (Python/aiohttp) |
 
 ## Конфигурация

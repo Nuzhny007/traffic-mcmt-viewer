@@ -1,4 +1,16 @@
-import type { TrackUpdate, Vec2 } from '../types/tracking';
+import type { TrackUpdate, TrackView, Vec2 } from '../types/tracking';
+
+/** Per-camera projection of a global track, as kept by the client. */
+export interface LiveTrackView {
+  cameraId: number;
+  position: Vec2;
+  velocity: Vec2;
+  /** Speed in km/h. Uses `speed_kmh` when provided, otherwise |velocity|. */
+  speedKmh: number;
+  trail: Vec2[];
+  /** Monotonic time (ms, `nowMs()`) when this camera last reported the object. */
+  lastSeen: number;
+}
 
 /** Client-side representation of a live track (protocol track + local trail). */
 export interface LiveTrack {
@@ -10,6 +22,8 @@ export interface LiveTrack {
   /** Speed in km/h. Uses `speed_kmh` when provided, otherwise |velocity|. */
   speedKmh: number;
   trail: Vec2[];
+  /** Per-camera projections; empty for legacy single-camera feeds. */
+  views: LiveTrackView[];
   /**
    * Monotonic time (ms, `nowMs()`) when the last update was applied. Used for
    * TTL, dead reckoning and the stale-track fade, so it must never be wall time.
@@ -123,6 +137,8 @@ export class TrackBuffer {
         speedKmh = existing?.speedKmh ?? 0;
       }
 
+      const views = this.applyViews(update, existing, velocity, speedKmh, now);
+
       this.tracks.set(update.global_id, {
         id: update.global_id,
         cameraId: update.camera_id,
@@ -131,6 +147,7 @@ export class TrackBuffer {
         velocity,
         speedKmh,
         trail,
+        views,
         lastSeen: now,
       });
       changed = true;
@@ -139,6 +156,82 @@ export class TrackBuffer {
     if (changed) {
       this.bump();
     }
+  }
+
+  /**
+   * Merges the optional per-camera views into the client state.
+   *
+   * A view that is absent from a delta keeps its previous state; its `lastSeen`
+   * stays old, so the video overlay fades it out even while the global track is
+   * still visible from another camera. Legacy single-camera updates have no
+   * `views` and are projected into a view for their own camera.
+   */
+  private applyViews(
+    update: TrackUpdate,
+    existing: LiveTrack | undefined,
+    velocity: Vec2,
+    speedKmh: number,
+    now: number,
+  ): LiveTrackView[] {
+    const views = existing ? existing.views.slice() : [];
+    const incoming: TrackView[] = update.views ?? [
+      {
+        camera_id: update.camera_id,
+        position: update.position,
+        velocity: update.velocity,
+        speed_kmh: update.speed_kmh,
+        trail: update.trail,
+      },
+    ];
+
+    for (const view of incoming) {
+      const index = views.findIndex((item) => item.cameraId === view.camera_id);
+      const previous = index >= 0 ? views[index] : undefined;
+      const viewPosition: Vec2 = [view.position[0], view.position[1]];
+
+      let trail: Vec2[];
+      if (view.trail && view.trail.length > 0) {
+        trail = view.trail.slice(-MAX_TRAIL_POINTS).map(
+          ([lon, lat]): Vec2 => [lon, lat],
+        );
+      } else if (previous) {
+        trail = previous.trail;
+        pushTrailPoint(trail, viewPosition);
+      } else {
+        trail = [viewPosition];
+      }
+
+      const viewVelocity: Vec2 = view.velocity
+        ? [view.velocity[0], view.velocity[1]]
+        : previous
+          ? [previous.velocity[0], previous.velocity[1]]
+          : velocity;
+
+      let viewSpeed: number;
+      if (view.speed_kmh !== undefined) {
+        viewSpeed = view.speed_kmh;
+      } else if (view.velocity) {
+        viewSpeed = Math.hypot(viewVelocity[0], viewVelocity[1]) * 3.6;
+      } else {
+        viewSpeed = previous?.speedKmh ?? speedKmh;
+      }
+
+      const next: LiveTrackView = {
+        cameraId: view.camera_id,
+        position: viewPosition,
+        velocity: viewVelocity,
+        speedKmh: viewSpeed,
+        trail,
+        lastSeen: now,
+      };
+      if (index >= 0) {
+        views[index] = next;
+      } else {
+        views.push(next);
+      }
+    }
+
+    return views;
   }
 
   /**

@@ -32,7 +32,7 @@ interface VideoPanelProps {
  * feed: one colour per object ID, its trail and a speed tag. The overlay is
  * projected from WGS-84 back to image pixels with the inverse of the camera's
  * `geo_bind.ini` homography. Only tracks reported by this camera are drawn, so
- * the same panel works for the single-camera and the two-camera scene.
+ * the same panel works for the single-, two- and four-camera scenes.
  */
 export function VideoPanel({ camera, enabled }: VideoPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -111,19 +111,21 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
 
     const drawTrack = (
       ctx: CanvasRenderingContext2D,
-      track: ReturnType<typeof trackBuffer.list>[number],
+      id: number,
+      trail: readonly [number, number][],
+      speedKmh: number,
       head: { x: number; y: number; lon: number; lat: number },
       width: number,
       height: number,
       alpha: number,
     ) => {
-      const color = trackColor(track.id);
+      const color = trackColor(id);
 
       // Trail history as a fading polyline.
-      if (track.trail.length > 1) {
+      if (trail.length > 1) {
         ctx.beginPath();
-        for (let i = 0; i < track.trail.length; i += 1) {
-          const [lon, lat] = track.trail[i];
+        for (let i = 0; i < trail.length; i += 1) {
+          const [lon, lat] = trail[i];
           const point = project(homography, lon, lat, width, height);
           if (i === 0) {
             ctx.moveTo(point.x, point.y);
@@ -141,8 +143,6 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
         ctx.globalAlpha = alpha;
       }
 
-      const speed = track.speedKmh;
-
       // Marker: one dot per object, colour = identity.
       ctx.beginPath();
       ctx.arc(head.x, head.y, 5, 0, Math.PI * 2);
@@ -154,7 +154,7 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
 
       drawLabel(
         ctx,
-        `#${track.id} · ${Math.round(speed)} км/ч`,
+        `#${id} · ${Math.round(speedKmh)} км/ч`,
         head.x,
         head.y,
         width,
@@ -195,17 +195,35 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
       const now = nowMs();
       const ttl = Math.min(appConfig.trackTtlMs, DEMO_TRACK_TTL_MS);
       for (const track of trackBuffer.list()) {
-        if (track.cameraId !== camera.cameraId) {
+        // The global track can be visible from both cameras. Draw this panel
+        // only when the current camera has its own projection; a view that the
+        // camera has not refreshed fades out on its own TTL even while the
+        // global track is still alive in the other camera.
+        const view = track.views.find((item) => item.cameraId === camera.cameraId);
+        const singleCamera = track.views.length === 0 && track.cameraId === camera.cameraId;
+        if (!view && !singleCamera) {
           continue;
         }
-        const ageMs = now - track.lastSeen;
+        const motion = view ?? track;
+        const trail = view ? view.trail : track.trail;
+        const speedKmh = view ? view.speedKmh : track.speedKmh;
+        const ageMs = now - motion.lastSeen;
         if (ageMs > ttl) {
           continue;
         }
         const alpha = fadeAlpha(ageMs, ttl);
-        const dead = deadReckon(track, now);
+        const dead = deadReckon(motion, now);
         const head = project(homography, dead[0], dead[1], cssWidth, cssHeight);
-        drawTrack(ctx, track, { x: head.x, y: head.y, lon: dead[0], lat: dead[1] }, cssWidth, cssHeight, alpha);
+        drawTrack(
+          ctx,
+          track.id,
+          trail,
+          speedKmh,
+          { x: head.x, y: head.y, lon: dead[0], lat: dead[1] },
+          cssWidth,
+          cssHeight,
+          alpha,
+        );
       }
     };
 

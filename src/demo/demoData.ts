@@ -95,10 +95,91 @@ export const AUBURN_DEMO: DemoScene = {
   ],
 };
 
+/**
+ * Four synchronised cameras of CityFlow validation scenario S02. The source
+ * clips are `c006..c009/vdo.avi` (1920x1080, 10 fps); `scripts/prepare-cityflow-demo.mjs`
+ * serves 30..155 s of each, so position 0 of every clip is protocol timestamp
+ * 30_000 ms. The exporter applies the `cam_timestamp/S02.txt` offsets, hence
+ * the slightly different trim starts per camera.
+ *
+ * All cameras were exported with `--geo-origin 42.491916,-90.723723`, so their
+ * world coordinates land on one map. The control points are ground centres of
+ * real GT boxes (nearest to four spread targets), which reproduces the
+ * exporter's pixel -> ENU calibration to sub-pixel accuracy.
+ */
+export const CITYFLOW_S02_DEMO: DemoScene = {
+  key: 'cityflow',
+  epochMs: 30_000,
+  cameras: [
+    {
+      cameraId: 6,
+      label: 'c006',
+      caption: 'Камера c006 · CityFlow S02 · общий перекрёсток',
+      videoUrl: '/demo/cityflow-s02-c006.mp4',
+      videoSize: { width: 1280, height: 720 },
+      // Derived from GT box ground centres: cf-s02-c006.
+      geoPoints: [
+        { lat: 42.492041438, lon: -90.723688945, px: 0.192708333, py: 0.648148148 },
+        { lat: 42.491909354, lon: -90.723673953, px: 0.863541667, py: 0.690740741 },
+        { lat: 42.491928363, lon: -90.723791027, px: 0.805208333, py: 1 },
+        { lat: 42.492012749, lon: -90.723803623, px: 0.170572917, py: 0.966666667 },
+      ],
+    },
+    {
+      cameraId: 7,
+      label: 'c007',
+      caption: 'Камера c007 · CityFlow S02 · общий перекрёсток',
+      videoUrl: '/demo/cityflow-s02-c007.mp4',
+      videoSize: { width: 1280, height: 720 },
+      // Derived from GT box ground centres: cf-s02-c007.
+      geoPoints: [
+        { lat: 42.491951693, lon: -90.723886024, px: 0.1703125, py: 0.573148148 },
+        { lat: 42.491914869, lon: -90.723676053, px: 0.869270833, py: 0.624074074 },
+        { lat: 42.491813522, lon: -90.723686745, px: 0.836979167, py: 0.973148148 },
+        { lat: 42.491838148, lon: -90.723819666, px: 0.19296875, py: 0.862962963 },
+      ],
+    },
+    {
+      cameraId: 8,
+      label: 'c008',
+      caption: 'Камера c008 · CityFlow S02 · общий перекрёсток',
+      videoUrl: '/demo/cityflow-s02-c008.mp4',
+      videoSize: { width: 1280, height: 720 },
+      // Derived from GT box ground centres: cf-s02-c008.
+      geoPoints: [
+        { lat: 42.491902693, lon: -90.72360884, px: 0.211458333, py: 0.563888889 },
+        { lat: 42.491899685, lon: -90.723774505, px: 0.85234375, py: 0.624074074 },
+        { lat: 42.491990417, lon: -90.723756175, px: 0.833072917, py: 0.978703704 },
+        { lat: 42.492003491, lon: -90.723662502, px: 0.16640625, py: 0.97962963 },
+      ],
+    },
+    {
+      cameraId: 9,
+      label: 'c009',
+      caption: 'Камера c009 · CityFlow S02 · общий перекрёсток',
+      videoUrl: '/demo/cityflow-s02-c009.mp4',
+      videoSize: { width: 1280, height: 720 },
+      // Derived from GT box ground centres: cf-s02-c009.
+      geoPoints: [
+        { lat: 42.491783064, lon: -90.723825366, px: 0.165625, py: 0.637962963 },
+        { lat: 42.491925332, lon: -90.723771245, px: 0.868489583, py: 0.707407407 },
+        { lat: 42.491909281, lon: -90.723714885, px: 0.797916667, py: 0.832407407 },
+        { lat: 42.4918317, lon: -90.723662953, px: 0.1890625, py: 1 },
+      ],
+    },
+  ],
+};
+
 /** Resolves `?demo=`; an unknown value falls back to the Aire scene. */
 export function demoSceneFromSearch(search: string): DemoScene {
   const key = new URLSearchParams(search).get('demo');
-  return key === AUBURN_DEMO.key ? AUBURN_DEMO : AIRE_DEMO;
+  if (key === AUBURN_DEMO.key) {
+    return AUBURN_DEMO;
+  }
+  if (key === CITYFLOW_S02_DEMO.key) {
+    return CITYFLOW_S02_DEMO;
+  }
+  return AIRE_DEMO;
 }
 
 /** Back-compat aliases for the original single-camera Aire demo. */

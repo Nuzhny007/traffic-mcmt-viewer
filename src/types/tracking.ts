@@ -8,6 +8,19 @@ export type RGBA = [number, number, number, number];
 /** WebSocket connection lifecycle used by the UI. */
 export type ConnectionStatus = 'idle' | 'connecting' | 'open' | 'closed';
 
+/** One camera's projection of a global track. */
+export interface TrackView {
+  camera_id: number;
+  /** [lon, lat] */
+  position: Vec2;
+  /** [vx, vy] in m/s, optional */
+  velocity?: Vec2;
+  /** Speed in km/h, optional. Falls back to `hypot(velocity) * 3.6`. */
+  speed_kmh?: number;
+  /** Optional history: [[lon, lat], ...] */
+  trail?: Vec2[];
+}
+
 export interface TrackUpdate {
   global_id: number;
   camera_id: number;
@@ -23,6 +36,12 @@ export interface TrackUpdate {
   embedding?: number[];
   /** Optional history: [[lon, lat], ...] */
   trail?: Vec2[];
+  /**
+   * Per-camera projections of the same global identity. When present, the demo
+   * overlay uses the view of its own camera; the top-level position is the
+   * freshest view and drives the single map marker.
+   */
+  views?: TrackView[];
 }
 
 export interface CameraZone {

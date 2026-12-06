@@ -13,6 +13,7 @@ function track(overrides: Partial<LiveTrack> = {}): LiveTrack {
     velocity: [10, 0],
     speedKmh: 36,
     trail: [[5.97, 45.52]],
+    views: [],
     lastSeen: 1_000,
     ...overrides,
   };

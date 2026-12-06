@@ -55,10 +55,10 @@ function StageBar() {
 
 /**
  * Demo layout rendered for `?demo=<scene>`. The Aire scene (`?demo=1`) shows one
- * camera over the map; the Auburn scene (`?demo=auburn`) shows two synchronised
- * cameras of the same intersection above the map. Both cameras of a scene share
- * the ENU origin and export time base, so the map and the two videos stay in
- * step.
+ * camera over the map; Auburn (`?demo=auburn`) shows two synchronised cameras
+ * above the map and CityFlow S02 (`?demo=cityflow`) shows four. All cameras of a
+ * scene share the ENU origin and export time base, so the map and every video
+ * stay in step.
  */
 export function DemoApp() {
   const scene = useMemo(() => demoSceneFromSearch(window.location.search), []);
@@ -124,16 +124,19 @@ export function DemoApp() {
 
   const handleSelect = (id: number | null) => select(id);
 
+  const cameraBadge =
+    cameraCount === 1
+      ? 'демо · мониторинг воздуха с дорожной камеры'
+      : cameraCount === 2
+        ? 'демо · две синхронные камеры · мониторинг воздуха'
+        : `демо · ${cameraCount} синхронные камеры · мониторинг воздуха`;
+
   const header = (
     <header className="app-header">
       <div className="brand">
         TrafficMCMT <span>Viewer</span>
       </div>
-      <span className="badge">
-        {cameraCount > 1
-          ? 'демо · две синхронные камеры · мониторинг воздуха'
-          : 'демо · мониторинг воздуха с дорожной камеры'}
-      </span>
+      <span className="badge">{cameraBadge}</span>
       <div className="spacer" />
       <div className="metric">
         FPS <b>{fps}</b>
@@ -177,7 +180,9 @@ export function DemoApp() {
     return (
       <div className="app">
         {header}
-        <main className="demo-main demo-main-dual">
+        <main
+          className={`demo-main demo-main-dual${cameraCount > 2 ? ' demo-main-quad' : ''}`}
+        >
           <StageBar />
           <section className="demo-dual-videos">
             {scene.cameras.map((camera) => (

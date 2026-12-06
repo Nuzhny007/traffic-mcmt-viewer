@@ -96,6 +96,43 @@ describe('TrackBuffer', () => {
     expect(buffer.size).toBe(1);
   });
 
+  it('keeps per-camera views for a shared global id', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply(
+      [
+        update(1, [5.0, 45.0], {
+          views: [
+            { camera_id: 1, position: [5.0, 45.0], speed_kmh: 10 },
+            { camera_id: 2, position: [5.001, 45.001], speed_kmh: 20 },
+          ],
+        }),
+      ],
+      'delta',
+      1000,
+    );
+
+    const track = buffer.get(1);
+    expect(track?.views).toHaveLength(2);
+    expect(track?.views.find((view) => view.cameraId === 2)?.speedKmh).toBe(20);
+
+    // A delta from only camera 2 updates that view; camera 1 keeps its older
+    // lastSeen so the overlay can fade it out independently.
+    buffer.apply(
+      [
+        update(1, [5.002, 45.002], {
+          views: [{ camera_id: 2, position: [5.002, 45.002], speed_kmh: 22 }],
+        }),
+      ],
+      'delta',
+      2000,
+    );
+
+    const camera1 = buffer.get(1)?.views.find((view) => view.cameraId === 1);
+    const camera2 = buffer.get(1)?.views.find((view) => view.cameraId === 2);
+    expect(camera1?.lastSeen).toBe(1000);
+    expect(camera2?.lastSeen).toBe(2000);
+  });
+
   it('re-keys a track on id merge', () => {
     const buffer = new TrackBuffer();
     buffer.apply([update(10, [5.0, 45.0])], 'delta', 1000);

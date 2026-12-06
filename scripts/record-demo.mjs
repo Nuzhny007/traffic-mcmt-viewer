@@ -2,8 +2,9 @@
 // Records a demo scene into an mp4.
 //
 //   npm run build
-//   npm run demo:record                         # single-camera Aire (?demo=1)
-//   node scripts/record-demo.mjs --scene auburn # two-camera Auburn (?demo=auburn)
+//   npm run demo:record                          # single-camera Aire (?demo=1)
+//   node scripts/record-demo.mjs --scene auburn  # two-camera Auburn (?demo=auburn)
+//   node scripts/record-demo.mjs --scene cityflow # four-camera CityFlow (?demo=cityflow)
 //
 // The script starts the C++ map gateway (replaying the long export), serves the
 // production build, opens Edge on `about:blank`, injects the `__demoWait`
@@ -16,7 +17,7 @@
 // clip exactly as long as the scenario, because Chrome's screencast frame
 // timestamps arrive in bursts far denser than 60 fps.
 //
-// Flags: --scene aire|auburn, --duration <s> stop deadline for the screencast
+// Flags: --scene aire|auburn|cityflow, --duration <s> stop deadline for the screencast
 // (the director scenario is 125 s; the cap keeps a starved poll from recording
 // past the end of the replayed data), --out <path>, --keep (keep temp frames),
 // --skip-gateway (attach to a running gateway), --gateway-input (single file
@@ -56,11 +57,24 @@ const SCENES = {
   auburn: {
     query: '?demo=auburn',
     inputs: [
-      path.resolve(mttRoot, 'build/datasets/auburn_toomer/cam-01-demo.jsonl'),
-      path.resolve(mttRoot, 'build/datasets/auburn_toomer/cam-02-demo.jsonl'),
+      path.resolve(mttRoot, 'build/datasets/auburn_demo_opt/cam-01.jsonl'),
+      path.resolve(mttRoot, 'build/datasets/auburn_demo_opt/cam-02.jsonl'),
     ],
+    // Offline cross-camera association (`scripts/associate_demo_tracks.py`):
+    // one global id for the same car on both cameras, one map track per car.
+    globalIds: path.resolve(mttRoot, 'build/datasets/auburn_demo_opt/global_ids.jsonl'),
     config: 'configs/map_feed_auburn_demo.yaml',
     out: 'demo/auburn-dual-demo.mp4',
+  },
+  cityflow: {
+    query: '?demo=cityflow',
+    // One file with all four cameras; made by `npm run demo:prepare:cityflow`.
+    inputs: [
+      path.resolve(mttRoot, 'build/datasets/cityflow_s02_demo/gt_tracklets.jsonl'),
+    ],
+    globalIds: path.resolve(mttRoot, 'build/datasets/cityflow_s02_demo/global_ids.jsonl'),
+    config: 'configs/map_feed_cityflow_s02.yaml',
+    out: 'demo/cityflow-quad-demo.mp4',
   },
 };
 
@@ -89,6 +103,9 @@ const gatewayInputs = has('gateway-input')
   ? [path.resolve(mttRoot, flag('gateway-input'))]
   : scene.inputs;
 const gatewayConfig = flag('gateway-config', scene.config);
+const gatewayGlobalIds = has('gateway-global-ids')
+  ? path.resolve(mttRoot, flag('gateway-global-ids'))
+  : scene.globalIds;
 
 const children = [];
 
@@ -217,8 +234,12 @@ async function main() {
     for (const input of gatewayInputs) {
       if (!existsSync(input)) throw new Error(`dataset not found: ${input}`);
     }
+    if (gatewayGlobalIds && !existsSync(gatewayGlobalIds)) {
+      throw new Error(`global id map not found: ${gatewayGlobalIds}`);
+    }
     start(gatewayExe, [
       ...gatewayInputs.flatMap((input) => ['--input', input]),
+      ...(gatewayGlobalIds ? ['--global-ids', gatewayGlobalIds] : []),
       '--config', gatewayConfig,
       '--port', String(wsPort),
       '--speed', '1',
