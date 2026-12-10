@@ -2,7 +2,7 @@
 
 Веб-визуализация MCMT-треков в реальном времени: **deck.gl 9 + MapLibre GL JS + React 18 + TypeScript + Vite**.
 
-[![Multi-Camera Traffic Monitoring and Real-Time Emissions Estimation](https://img.youtube.com/vi/th-gl34tfKE/0.jpg)](https://youtu.be/th-gl34tfKE)
+[![Multi-Camera Traffic Monitoring and Real-Time Emissions Estimation](https://img.youtube.com/vi/ZE-FoldB_KA/0.jpg)](https://youtu.be/ZE-FoldB_KA)
 
 ## Требования
 
