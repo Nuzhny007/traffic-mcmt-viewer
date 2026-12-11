@@ -1,30 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { EmissionPanel } from '../components/EmissionPanel';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { MapView } from '../components/MapView';
 import { TrackDetails } from '../components/TrackDetails';
 import { appConfig } from '../config';
 import { setDemoClockActive } from './demoClock';
 import { demoSceneFromSearch } from './demoData';
-import { DEMO_STAGE_LABEL, useDemoStore } from './demoStore';
+import { DEMO_STAGE_KEY, useDemoStore } from './demoStore';
 import { DEMO_TOTAL_MS, startDirector } from './director';
 import { EmissionTotalsPanel } from './EmissionTotalsPanel';
 import { VideoPanel } from './VideoPanel';
 import { useFps } from '../hooks/useFps';
 import { useSelectedTrack } from '../hooks/useSelectedTrack';
+import type { MessageKey } from '../i18n';
+import { useTranslation } from '../i18n/useTranslation';
 import { startFeed, stopFeed, trackBuffer } from '../net/feed';
 import { useTrackingStore } from '../store/trackingStore';
 import type { ConnectionStatus } from '../types/tracking';
 
-const STATUS_LABEL: Record<ConnectionStatus, string> = {
-  idle: 'ожидание',
-  connecting: 'подключение',
-  open: 'online',
-  closed: 'offline',
+const STATUS_KEY: Record<ConnectionStatus, MessageKey> = {
+  idle: 'status.idle',
+  connecting: 'status.connecting',
+  open: 'status.open',
+  closed: 'status.closed',
 };
 
 /** 250 ms ticker driving the stage progress bar without React state. */
 function StageBar() {
+  const { t } = useTranslation();
   const stage = useDemoStore((state) => state.stage);
   const startedAt = useDemoStore((state) => state.startedAt);
   const barRef = useRef<HTMLSpanElement | null>(null);
@@ -45,7 +49,7 @@ function StageBar() {
 
   return (
     <div className="demo-stage">
-      <span className="demo-stage-label">{DEMO_STAGE_LABEL[stage]}</span>
+      <span className="demo-stage-label">{t(DEMO_STAGE_KEY[stage])}</span>
       <span className="demo-stage-track">
         <span className="demo-stage-fill" ref={barRef} />
       </span>
@@ -61,6 +65,7 @@ function StageBar() {
  * stay in step.
  */
 export function DemoApp() {
+  const { t } = useTranslation();
   const scene = useMemo(() => demoSceneFromSearch(window.location.search), []);
   const cameraCount = scene.cameras.length;
   const fps = useFps();
@@ -74,6 +79,30 @@ export function DemoApp() {
 
   const selected = useSelectedTrack(selectedId);
   const [directorReady, setDirectorReady] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
+  const [readyCameras, setReadyCameras] = useState<Set<number>>(() => new Set());
+
+  const handleVideoReady = useCallback((cameraId: number) => {
+    setReadyCameras((previous) => {
+      if (previous.has(cameraId)) {
+        return previous;
+      }
+      const next = new Set(previous);
+      next.add(cameraId);
+      return next;
+    });
+  }, []);
+
+  const videosReady = scene.cameras.every((camera) =>
+    readyCameras.has(camera.cameraId),
+  );
+
+  // The recorder uses this to start the gateway only after the clips are
+  // loaded, so the replay clock starts near `epoch` instead of minutes in and
+  // the players never have to seek into unbuffered video.
+  useEffect(() => {
+    window.__demoVideosReady = videosReady;
+  }, [videosReady]);
 
   useEffect(() => {
     setDemoClockActive(true, scene.epochMs);
@@ -99,8 +128,17 @@ export function DemoApp() {
     const waitForRecorder = window.__demoWait === true;
     let armed = false;
     const timer = setInterval(() => {
+      // Start the video clocks as soon as data flows, even before the director
+      // starts: the recorder captures a clip that is already moving instead of
+      // a frozen first frame while the replay clock catches up.
+      if (trackBuffer.size > 0) {
+        setDataReady(true);
+      }
       if (!armed) {
-        if (trackBuffer.size <= 0) {
+        // Do not start the scenario until every clip has data: on a cold cache
+        // the mp4s can arrive seconds after the WS feed, and the overlay would
+        // otherwise run over a frozen first frame.
+        if (trackBuffer.size <= 0 || !videosReady) {
           return;
         }
         if (waitForRecorder) {
@@ -120,16 +158,16 @@ export function DemoApp() {
       }
     }, 100);
     return () => clearInterval(timer);
-  }, [phase, directorReady]);
+  }, [phase, directorReady, videosReady]);
 
   const handleSelect = (id: number | null) => select(id);
 
   const cameraBadge =
     cameraCount === 1
-      ? 'демо · мониторинг воздуха с дорожной камеры'
+      ? t('demo.badge.single')
       : cameraCount === 2
-        ? 'демо · две синхронные камеры · мониторинг воздуха'
-        : `демо · ${cameraCount} синхронные камеры · мониторинг воздуха`;
+        ? t('demo.badge.dual')
+        : t('demo.badge.multi', { count: cameraCount });
 
   const header = (
     <header className="app-header">
@@ -139,39 +177,39 @@ export function DemoApp() {
       <span className="badge">{cameraBadge}</span>
       <div className="spacer" />
       <div className="metric">
-        FPS <b>{fps}</b>
+        {t('metric.fps')} <b>{fps}</b>
       </div>
       <div className="metric">
-        Треков <b>{trackCount}</b>
+        {t('metric.tracks')} <b>{trackCount}</b>
       </div>
       <div className="metric">
-        Сообщ/с <b>{messageRate}</b>
+        {t('metric.messages')} <b>{messageRate}</b>
       </div>
       <div className="metric">
-        Камер <b>{zones.size}</b>
+        {t('metric.cameras')} <b>{zones.size}</b>
       </div>
       <div className={`status status-${connection}`}>
-        <i /> {STATUS_LABEL[connection]}
+        <i /> {t(STATUS_KEY[connection])}
       </div>
+      <LanguageSwitcher />
     </header>
   );
 
   const footer = (
     <footer className="app-footer">
       <span>deck.gl 9 · MapLibre GL JS · React 18</span>
-      <span>
-        WS-поток 10 Гц · Gaussian puff (HBEFA) · концентрации и суммарные
-        выбросы в реальном времени
-      </span>
+      <span>{t('demo.footer.stream')}</span>
     </footer>
   );
 
   const connectionHud = connection !== 'open' && (
     <div className="hud hud-connection">
-      <div className="hud-title">WebSocket</div>
+      <div className="hud-title">{t('connection.title')}</div>
       <div className="hud-url">{appConfig.wsUrl}</div>
       <div className="hud-muted">
-        {connection === 'connecting' ? 'Подключение…' : 'Ожидание потока…'}
+        {connection === 'connecting'
+          ? t('connection.connecting')
+          : t('demo.connection.waiting')}
       </div>
     </div>
   );
@@ -187,8 +225,14 @@ export function DemoApp() {
           <section className="demo-dual-videos">
             {scene.cameras.map((camera) => (
               <div className="demo-video-block" key={camera.label}>
-                <VideoPanel camera={camera} enabled={directorReady} />
-                <div className="demo-caption">{camera.caption}</div>
+                <VideoPanel
+                  camera={camera}
+                  enabled={dataReady || directorReady}
+                  onReady={handleVideoReady}
+                />
+                <div className="demo-caption">
+                  {t(camera.captionKey, camera.captionParams)}
+                </div>
               </div>
             ))}
           </section>
@@ -225,8 +269,14 @@ export function DemoApp() {
         <section className="demo-left">
           <div className="demo-video-block">
             <StageBar />
-            <VideoPanel camera={scene.cameras[0]} enabled={directorReady} />
-            <div className="demo-caption">{scene.cameras[0].caption}</div>
+            <VideoPanel
+              camera={scene.cameras[0]}
+              enabled={dataReady || directorReady}
+              onReady={handleVideoReady}
+            />
+            <div className="demo-caption">
+              {t(scene.cameras[0].captionKey, scene.cameras[0].captionParams)}
+            </div>
           </div>
           <EmissionTotalsPanel />
         </section>

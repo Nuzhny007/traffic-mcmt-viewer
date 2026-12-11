@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { appConfig } from '../config';
 import { nowMs } from '../domain/clock';
 import { deadReckon, fadeAlpha } from '../domain/motion';
+import { useTranslation } from '../i18n/useTranslation';
 import { trackBuffer } from '../net/feed';
 import { trackColor, type DemoCamera } from './demoData';
 import { expectedVideoTime } from './demoClock';
@@ -15,16 +16,28 @@ import { applyHomography, homographyFromPoints, type Homography } from './homogr
  * out. The live app keeps its own, longer `trackTtlMs` safety net.
  */
 const DEMO_TRACK_TTL_MS = 1100;
-/** Re-seek when the drift between data time and video time exceeds this. */
-const SEEK_THRESHOLD_S = 0.4;
-/** Inside this band the playback rate is trimmed instead of seeking. */
-const RATE_THRESHOLD_S = 0.08;
+/** Seek once at start when the player is this far from the data clock. */
+const START_SEEK_THRESHOLD_S = 0.4;
+/**
+ * After playback starts the rate is trimmed continuously; a hard seek is only a
+ * last resort for a large jump, because seeking a playing mp4 takes ~1 s here
+ * and a tight threshold turns into a seek loop that never shows a frame.
+ */
+const HARD_SEEK_THRESHOLD_S = 1.5;
+const HARD_SEEK_COOLDOWN_MS = 2000;
+/** Maximum playback-rate trim used to converge without a visible jump. */
+const RATE_TRIM = 0.08;
 
 interface VideoPanelProps {
   /** Camera whose video and geo binding are drawn in this panel. */
   camera: DemoCamera;
-  /** Demo start time; the video waits for it so the replay and the frame agree. */
+  /**
+   * Whether the data clock is available (feed connected). The video aligns to
+   * it and starts playing, so the recorder captures a moving clip.
+   */
   enabled: boolean;
+  /** Called once when the video has data to play (or has failed). */
+  onReady?: (cameraId: number) => void;
 }
 
 /**
@@ -34,11 +47,26 @@ interface VideoPanelProps {
  * `geo_bind.ini` homography. Only tracks reported by this camera are drawn, so
  * the same panel works for the single-, two- and four-camera scenes.
  */
-export function VideoPanel({ camera, enabled }: VideoPanelProps) {
+export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
+  const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startedRef = useRef(false);
+  const initialSeekRef = useRef(false);
+  const lastSeekAtRef = useRef(0);
+  const readyReportedRef = useRef(false);
   const [failed, setFailed] = useState(false);
+
+  // The scenario must not start while a cold browser cache is still fetching
+  // the mp4s: the overlay would run over a frozen first frame. Report readiness
+  // once, including the error path, so a broken clip cannot deadlock the demo.
+  const reportReady = () => {
+    if (readyReportedRef.current) {
+      return;
+    }
+    readyReportedRef.current = true;
+    onReady?.(camera.cameraId);
+  };
 
   useEffect(() => {
     const homography = homographyFromPoints(camera.geoPoints);
@@ -54,24 +82,44 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
         return;
       }
       if (!startedRef.current) {
-        if (video.readyState >= 2) {
-          video.currentTime = expected;
-          void video.play().catch(() => setFailed(true));
-          startedRef.current = true;
+        if (video.readyState < 2) {
+          return;
         }
+        // Align to the data clock exactly once, while the player is still
+        // paused (a paused seek completes in a frame). Re-seeking on every
+        // animation frame would restart the seek against the advancing clock
+        // and the clip would stay frozen on frame 0.
+        if (!initialSeekRef.current) {
+          initialSeekRef.current = true;
+          if (Math.abs(video.currentTime - expected) > START_SEEK_THRESHOLD_S) {
+            video.currentTime = expected;
+            return;
+          }
+        }
+        if (video.seeking) {
+          return;
+        }
+        void video.play().catch(() => setFailed(true));
+        startedRef.current = true;
         return;
       }
       if (video.paused || video.ended) {
         return;
       }
       const drift = video.currentTime - expected;
-      if (Math.abs(drift) > SEEK_THRESHOLD_S) {
-        video.currentTime = expected;
+      if (Math.abs(drift) > HARD_SEEK_THRESHOLD_S) {
+        // A large jump (late join, tab throttled) is worth one seek, but not
+        // more than once every couple of seconds so the player can recover.
+        if (!video.seeking && nowMs() - lastSeekAtRef.current > HARD_SEEK_COOLDOWN_MS) {
+          video.currentTime = expected;
+          lastSeekAtRef.current = nowMs();
+        }
         video.playbackRate = 1;
-      } else if (Math.abs(drift) > RATE_THRESHOLD_S) {
-        video.playbackRate = drift > 0 ? 0.97 : 1.03;
       } else {
-        video.playbackRate = 1;
+        // Nudge the rate instead of jumping: drift > 0 means the frame is
+        // ahead of the data, so slow down, and vice versa.
+        const trim = Math.max(-1, Math.min(1, drift / 2)) * RATE_TRIM;
+        video.playbackRate = 1 - trim;
       }
     };
 
@@ -154,7 +202,7 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
 
       drawLabel(
         ctx,
-        `#${id} · ${Math.round(speedKmh)} км/ч`,
+        t('demo.overlaySpeed', { id, speed: Math.round(speedKmh) }),
         head.x,
         head.y,
         width,
@@ -191,6 +239,12 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+      // Before the clip actually starts, keep the first frame clean instead of
+      // drawing live tracks over a frozen picture.
+      if (!startedRef.current) {
+        return;
+      }
 
       const now = nowMs();
       const ttl = Math.min(appConfig.trackTtlMs, DEMO_TRACK_TTL_MS);
@@ -229,11 +283,15 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
 
     frame = requestAnimationFrame(render);
     return () => cancelAnimationFrame(frame);
-  }, [camera, enabled]);
+  }, [camera, enabled, t]);
 
   return (
     <div className="video-shell">
-      {failed && <div className="video-error">Видео недоступно: {camera.videoUrl}</div>}
+      {failed && (
+        <div className="video-error">
+          {t('demo.videoUnavailable', { url: camera.videoUrl })}
+        </div>
+      )}
       <video
         ref={videoRef}
         className="video-frame"
@@ -243,6 +301,11 @@ export function VideoPanel({ camera, enabled }: VideoPanelProps) {
         preload="auto"
         width={camera.videoSize.width}
         height={camera.videoSize.height}
+        onLoadedData={reportReady}
+        onError={() => {
+          setFailed(true);
+          reportReady();
+        }}
       />
       <canvas ref={canvasRef} className="video-overlay" />
     </div>

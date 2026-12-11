@@ -227,8 +227,10 @@ async function main() {
   const frameDir = path.join(os.tmpdir(), `trafficmcmt-demo-frames-${Date.now()}`);
   mkdirSync(frameDir, { recursive: true });
 
-  // 1. Gateway replaying the long export. Several `--input` flags are merged
-  //    onto one timeline, which is what keeps the two cameras in sync.
+  // 1. Validate the replay inputs. The gateway itself is started later, right
+  //    before the page loads: its replay clock starts immediately, so a long
+  //    Edge/CDP startup would put the first data timestamp many seconds into
+  //    the clip and force a cold seek on every video.
   if (!skipGateway) {
     if (!existsSync(gatewayExe)) throw new Error(`gateway not found: ${gatewayExe}`);
     for (const input of gatewayInputs) {
@@ -237,16 +239,6 @@ async function main() {
     if (gatewayGlobalIds && !existsSync(gatewayGlobalIds)) {
       throw new Error(`global id map not found: ${gatewayGlobalIds}`);
     }
-    start(gatewayExe, [
-      ...gatewayInputs.flatMap((input) => ['--input', input]),
-      ...(gatewayGlobalIds ? ['--global-ids', gatewayGlobalIds] : []),
-      '--config', gatewayConfig,
-      '--port', String(wsPort),
-      '--speed', '1',
-      '--loop',
-    ], { cwd: mttRoot });
-    await waitForUrl(`http://localhost:${wsPort}/health`);
-    console.log(`gateway up on :${wsPort} (${gatewayInputs.length} input(s))`);
   }
 
   // 2. Production preview server.
@@ -295,10 +287,67 @@ async function main() {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: 'window.__demoWait = true;',
   });
-  await send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/${scene.query}` });
-  console.log('browser up, waiting for the demo page to arm…');
 
-  // 4. Wait until the page is connected, holds track data and waits for `go`.
+  await send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/${scene.query}` });
+  console.log('browser up, loading the camera clips…');
+
+  // 3. Wait for the page to decode the clips before starting the replay. The
+  //    gateway replay clock starts the moment it launches, so starting it
+  //    earlier would put the first data timestamps many seconds into the clip;
+  //    each player would then seek into unbuffered video and show a frozen
+  //    frame while the overlay runs on. The clips do not need the feed, so
+  //    they can load first.
+  const videoDeadline = Date.now() + 120_000;
+  while (Date.now() < videoDeadline) {
+    if ((await evaluate(send, 'window.__demoVideosReady === true')) === true) {
+      break;
+    }
+    await sleep(250);
+  }
+  if ((await evaluate(send, 'window.__demoVideosReady === true')) !== true) {
+    throw new Error('demo videos did not load in time');
+  }
+
+  // `loadeddata` only proves the first frame is decoded. A sync a few seconds
+  // in still needs buffered data, so wait until every clip has a comfortable
+  // head start; otherwise the player can freeze on frame 0 while it downloads.
+  const bufferDeadline = Date.now() + 120_000;
+  while (Date.now() < bufferDeadline) {
+    const buffered = await evaluate(
+      send,
+      `(() => {
+        const videos = [...document.querySelectorAll('video')];
+        return videos.length > 0 && videos.every((video) =>
+          video.readyState >= 3 &&
+          video.buffered.length > 0 &&
+          video.buffered.end(video.buffered.length - 1) >= 10,
+        );
+      })()`,
+    );
+    if (buffered === true) {
+      break;
+    }
+    await sleep(250);
+  }
+
+  // 4. Gateway replaying the long export. Several `--input` flags are merged
+  //    onto one timeline, which is what keeps the cameras in sync. Starting it
+  //    now means the page reconnects within a second of `trackBegin`, so the
+  //    videos only need a tiny seek.
+  if (!skipGateway) {
+    start(gatewayExe, [
+      ...gatewayInputs.flatMap((input) => ['--input', input]),
+      ...(gatewayGlobalIds ? ['--global-ids', gatewayGlobalIds] : []),
+      '--config', gatewayConfig,
+      '--port', String(wsPort),
+      '--speed', '1',
+      '--loop',
+    ], { cwd: mttRoot });
+    await waitForUrl(`http://localhost:${wsPort}/health`);
+    console.log(`gateway up on :${wsPort} (${gatewayInputs.length} input(s))`);
+  }
+
+  // 5. Wait until the page is connected, holds track data and waits for `go`.
   const readyDeadline = Date.now() + 120_000;
   while (Date.now() < readyDeadline) {
     if ((await evaluate(send, 'window.__demoArmed === true')) === true) {

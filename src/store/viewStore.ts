@@ -248,7 +248,19 @@ export function startViewSync(): () => void {
 
   return useViewStore.subscribe((state) => {
     const query = toViewQuery(state);
-    const url = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    // Keep parameters owned by other features (`lang`, `demo`) instead of
+    // replacing the whole query string with the view state.
+    const params = new URLSearchParams(window.location.search);
+    for (const name of VIEW_PARAMS) {
+      params.delete(name);
+    }
+    for (const [name, value] of new URLSearchParams(query)) {
+      params.set(name, value);
+    }
+    const search = params.toString();
+    const url = search
+      ? `${window.location.pathname}?${search}`
+      : window.location.pathname;
     window.history.replaceState(null, '', url);
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, query);

@@ -66,6 +66,39 @@ body {
   flex: 1;
 }
 
+.language-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.language-switcher select {
+  appearance: none;
+  padding: 4px 10px;
+  font: inherit;
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.language-switcher select:hover {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.language-switcher select:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.language-switcher option {
+  color: #0b1220;
+  background: #e2e8f0;
+}
+
 .metric {
   display: flex;
   align-items: baseline;
@@ -163,6 +196,11 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.7px;
   color: #7c8ba1;
+}
+
+/* Units such as µg/m³ must keep their case inside an uppercased title. */
+.hud-title-unit {
+  text-transform: none;
 }
 
 .hud-hint {

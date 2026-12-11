@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import type { MessageKey } from '../i18n';
+
 /** Demo scenario stages, driven by the director timeline. */
 export type DemoStage = 'tracks' | 'nox' | 'pm25' | 'final';
 
@@ -23,9 +25,9 @@ export const useDemoStore = create<DemoState>((set) => ({
   setStartedAt: (startedAt) => set({ startedAt }),
 }));
 
-export const DEMO_STAGE_LABEL: Record<DemoStage, string> = {
-  tracks: 'Этап 1 · Обнаружение и трекинг объектов',
-  nox: 'Этап 2 · Концентрации NOx над дорогой',
-  pm25: 'Этап 3 · Концентрации PM2.5',
-  final: 'Этап 4 · Суммарные выбросы по типам',
+export const DEMO_STAGE_KEY: Record<DemoStage, MessageKey> = {
+  tracks: 'demo.stage.tracks',
+  nox: 'demo.stage.nox',
+  pm25: 'demo.stage.pm25',
+  final: 'demo.stage.final',
 };

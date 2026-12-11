@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { ALL_CLASSES, classColor, classLabel } from '../domain/classes';
 import { parseTrackQuery } from '../domain/filter';
+import { useTranslation } from '../i18n/useTranslation';
 import { trackBuffer } from '../net/feed';
 import { useTrackingStore } from '../store/trackingStore';
 import { MIN_SPEED_LIMIT, useViewStore } from '../store/viewStore';
@@ -12,6 +13,7 @@ import { MIN_SPEED_LIMIT, useViewStore } from '../store/viewStore';
  * goes through a per-frame React path.
  */
 export function ControlPanel() {
+  const { t } = useTranslation();
   const view = useViewStore();
   const zones = useTrackingStore((state) => state.zones);
   const classCounts = useTrackingStore((state) => state.classCounts);
@@ -61,9 +63,14 @@ export function ControlPanel() {
   return (
     <aside className="hud hud-controls">
       <div className="controls-head">
-        <span className="hud-title">Слои и фильтры</span>
-        <button type="button" className="controls-reset" title="Сбросить фильтры" onClick={view.reset}>
-          сброс
+        <span className="hud-title">{t('controls.title')}</span>
+        <button
+          type="button"
+          className="controls-reset"
+          title={t('controls.resetTitle')}
+          onClick={view.reset}
+        >
+          {t('common.reset')}
         </button>
       </div>
 
@@ -77,12 +84,15 @@ export function ControlPanel() {
               type="button"
               className={`chip${active ? ' active' : ''}`}
               aria-pressed={active}
-              title={`${classLabel(className)} — клавиша ${index + 1}, двойной клик: только этот класс`}
+              title={t('controls.classTitle', {
+                label: classLabel(className, t),
+                key: index + 1,
+              })}
               onClick={() => view.toggleClass(className)}
               onDoubleClick={() => view.onlyClass(className)}
             >
               <i className="legend-dot" style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }} />
-              <span className="chip-label">{classLabel(className)}</span>
+              <span className="chip-label">{classLabel(className, t)}</span>
               <span className="chip-count">{classCounts[className] ?? 0}</span>
             </button>
           );
@@ -99,7 +109,7 @@ export function ControlPanel() {
                 type="button"
                 className={`chip${active ? ' active' : ''}`}
                 aria-pressed={active}
-                title="Камера: фильтр по зоне"
+                title={t('controls.cameraTitle')}
                 onClick={() => view.toggleCamera(cameraId, cameras)}
               >
                 <span className="chip-label">CAM {cameraId}</span>
@@ -117,7 +127,7 @@ export function ControlPanel() {
             checked={view.showTrails}
             onChange={(event) => view.setShowTrails(event.target.checked)}
           />
-          <span>Хвосты треков</span>
+          <span>{t('controls.trails')}</span>
           <kbd>H</kbd>
         </label>
         <label className="controls-toggle">
@@ -126,7 +136,7 @@ export function ControlPanel() {
             checked={view.showZones}
             onChange={(event) => view.setShowZones(event.target.checked)}
           />
-          <span>Зоны камер</span>
+          <span>{t('controls.zones')}</span>
           <kbd>Z</kbd>
         </label>
       </div>
@@ -134,7 +144,10 @@ export function ControlPanel() {
       <div className="controls-block">
         <label className="controls-range">
           <span>
-            Мин. скорость <b>{view.minSpeedKmh} км/ч</b>
+            {t('controls.minSpeed')}{' '}
+            <b>
+              {view.minSpeedKmh} {t('unit.kmh')}
+            </b>
           </span>
           <input
             type="range"
@@ -152,7 +165,7 @@ export function ControlPanel() {
           <input
             type="text"
             inputMode="numeric"
-            placeholder="трек #"
+            placeholder={t('controls.searchPlaceholder')}
             value={queryText}
             onChange={(event) => setQueryText(event.target.value)}
             onKeyDown={(event) => {
@@ -160,24 +173,29 @@ export function ControlPanel() {
                 submitSearch();
               }
             }}
-            aria-label="Найти трек по номеру"
+            aria-label={t('controls.searchAria')}
           />
           <button type="button" onClick={submitSearch}>
-            найти
+            {t('controls.search')}
           </button>
           {queryText !== '' && (
-            <button type="button" className="controls-clear" onClick={clearSearch} title="Сбросить поиск">
+            <button
+              type="button"
+              className="controls-clear"
+              onClick={clearSearch}
+              title={t('controls.clearSearchTitle')}
+            >
               ×
             </button>
           )}
         </div>
         {searchMiss !== null && (
-          <div className="hud-muted">трек #{searchMiss} не найден</div>
+          <div className="hud-muted">{t('controls.notFound', { id: searchMiss })}</div>
         )}
       </div>
 
       <div className="controls-footer hud-muted">
-        показано {visibleCount} из {trackCount}
+        {t('controls.shown', { visible: visibleCount, total: trackCount })}
       </div>
     </aside>
   );

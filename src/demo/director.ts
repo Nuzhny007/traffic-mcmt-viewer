@@ -2,7 +2,7 @@ import { emissionBuffer } from '../net/emissionBuffer';
 import { trackBuffer } from '../net/feed';
 import { useEmissionStore } from '../store/emissionStore';
 import { useTrackingStore } from '../store/trackingStore';
-import { DEMO_STAGE_LABEL, useDemoStore, type DemoStage } from './demoStore';
+import { useDemoStore, type DemoStage } from './demoStore';
 
 /**
  * Demo timeline (ms since start). Stage 1 shows only objects and tracks, then
@@ -28,6 +28,8 @@ declare global {
     __demoWait?: boolean;
     /** Recorder handshake: data has arrived, the page waits for `__demoGo`. */
     __demoArmed?: boolean;
+    /** Recorder handshake: every camera clip has data and can play. */
+    __demoVideosReady?: boolean;
     /** Recorder handshake: set by the recorder to start the armed scenario. */
     __demoGo?: boolean;
     /** Recorder: the scenario is running (`startDirector()` has been called). */
@@ -103,5 +105,3 @@ export function startDirector(): () => void {
     window.__demoDone = false;
   };
 }
-
-export { DEMO_STAGE_LABEL };

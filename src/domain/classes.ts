@@ -1,3 +1,4 @@
+import type { MessageKey, Translate } from '../i18n';
 import type { RGBA } from '../types/tracking';
 
 export type TrackClass = 'car' | 'truck' | 'bus' | 'person' | 'bike' | 'unknown';
@@ -21,19 +22,21 @@ export const CLASS_COLORS: Record<TrackClass, RGBA> = {
   unknown: [148, 163, 184, 235],
 };
 
-export const CLASS_LABELS: Record<TrackClass, string> = {
-  car: 'Авто',
-  truck: 'Грузовик',
-  bus: 'Автобус',
-  person: 'Пешеход',
-  bike: 'Велосипед',
-  unknown: 'Другое',
+/** Message keys for the legend, kept here next to the class order. */
+export const CLASS_LABEL_KEYS: Record<TrackClass, MessageKey> = {
+  car: 'class.car',
+  truck: 'class.truck',
+  bus: 'class.bus',
+  person: 'class.person',
+  bike: 'class.bike',
+  unknown: 'class.unknown',
 };
 
 export function classColor(className: string): RGBA {
   return CLASS_COLORS[className as TrackClass] ?? CLASS_COLORS.unknown;
 }
 
-export function classLabel(className: string): string {
-  return CLASS_LABELS[className as TrackClass] ?? className;
+export function classLabel(className: string, t: Translate): string {
+  const key = CLASS_LABEL_KEYS[className as TrackClass];
+  return key ? t(key) : className;
 }

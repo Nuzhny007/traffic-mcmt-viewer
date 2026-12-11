@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 
 import { ControlPanel } from './components/ControlPanel';
 import { EmissionPanel } from './components/EmissionPanel';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { MapView } from './components/MapView';
 import { TrackDetails } from './components/TrackDetails';
 import { appConfig } from './config';
@@ -10,16 +11,18 @@ import { ALL_CLASSES } from './domain/classes';
 import { matchesFilter } from './domain/filter';
 import { useFps } from './hooks/useFps';
 import { useSelectedTrack } from './hooks/useSelectedTrack';
+import type { MessageKey } from './i18n';
+import { useTranslation } from './i18n/useTranslation';
 import { startFeed, stopFeed } from './net/feed';
 import { useTrackingStore } from './store/trackingStore';
 import { startViewSync, useViewStore } from './store/viewStore';
 import type { ConnectionStatus } from './types/tracking';
 
-const STATUS_LABEL: Record<ConnectionStatus, string> = {
-  idle: 'ожидание',
-  connecting: 'подключение',
-  open: 'online',
-  closed: 'offline',
+const STATUS_KEY: Record<ConnectionStatus, MessageKey> = {
+  idle: 'status.idle',
+  connecting: 'status.connecting',
+  open: 'status.open',
+  closed: 'status.closed',
 };
 
 const STATUS_CLASS: Record<ConnectionStatus, string> = {
@@ -78,6 +81,7 @@ function useViewShortcuts(clearSelection: () => void) {
 
 export function App() {
   const isDemo = new URLSearchParams(window.location.search).has('demo');
+  const { t } = useTranslation();
   const fps = useFps();
   const selectedId = useTrackingStore((state) => state.selectedId);
   const select = useTrackingStore((state) => state.select);
@@ -117,8 +121,8 @@ export function App() {
 
   const statusText =
     connection === 'closed' && reconnectAttempt > 0
-      ? `${STATUS_LABEL[connection]} · ${reconnectAttempt}`
-      : STATUS_LABEL[connection];
+      ? `${t(STATUS_KEY[connection])} · ${reconnectAttempt}`
+      : t(STATUS_KEY[connection]);
 
   return (
     <div className="app">
@@ -126,21 +130,21 @@ export function App() {
         <div className="brand">
           TrafficMCMT <span>Viewer</span>
         </div>
-        <span className="badge">этап 5 · фильтры и слои</span>
+        <span className="badge">{t('app.badge')}</span>
 
         <div className="spacer" />
 
         <div className="metric">
-          FPS <b>{fps}</b>
+          {t('metric.fps')} <b>{fps}</b>
         </div>
         <div className="metric">
-          Треков <b>{trackCount}</b>
+          {t('metric.tracks')} <b>{trackCount}</b>
         </div>
         <div className="metric">
-          Сообщ/с <b>{messageRate}</b>
+          {t('metric.messages')} <b>{messageRate}</b>
         </div>
         <div className="metric">
-          Камер <b>{zones.size}</b>
+          {t('metric.cameras')} <b>{zones.size}</b>
         </div>
         <div
           className={`status ${STATUS_CLASS[connection]}`}
@@ -148,14 +152,13 @@ export function App() {
         >
           <i /> {statusText}
         </div>
+        <LanguageSwitcher />
       </header>
 
       <main className="map-wrap">
         <MapView selectedId={selectedId} onSelect={handleSelect} />
 
-        <div className="hud hud-hint">
-          ЛКМ — выбрать трек · 1–6 — классы · H/Z — слои · Esc — сброс
-        </div>
+        <div className="hud hud-hint">{t('app.hint')}</div>
 
         <EmissionPanel />
 
@@ -172,20 +175,20 @@ export function App() {
 
         {connection !== 'open' && (
           <div className="hud hud-connection">
-            <div className="hud-title">WebSocket</div>
+            <div className="hud-title">{t('connection.title')}</div>
             <div className="hud-url">{appConfig.wsUrl}</div>
             <div className="hud-muted">
               {connection === 'connecting'
-                ? 'Подключение…'
+                ? t('connection.connecting')
                 : connection === 'closed'
-                  ? `Переподключение (попытка ${reconnectAttempt})…`
-                  : 'Соединение не запущено'}
+                  ? t('connection.reconnecting', { attempt: reconnectAttempt })
+                  : t('connection.notStarted')}
             </div>
             <div className="hud-muted">
-              Backend: <code>trafficmcmt_map_gateway</code>
+              {t('connection.backend')} <code>trafficmcmt_map_gateway</code>
             </div>
             <div className="hud-muted">
-              или mock: <code>npm run mock</code>
+              {t('connection.mock')} <code>npm run mock</code>
             </div>
           </div>
         )}
@@ -193,10 +196,7 @@ export function App() {
 
       <footer className="app-footer">
         <span>deck.gl 9 · MapLibre GL JS · React 18</span>
-        <span>
-          WS-поток 10 Гц · TTL {appConfig.trackTtlMs / 1000} с · Gaussian puff
-          (HBEFA)
-        </span>
+        <span>{t('app.footer.stream', { ttl: appConfig.trackTtlMs / 1000 })}</span>
       </footer>
     </div>
   );

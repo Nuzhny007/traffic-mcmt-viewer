@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n';
 import type { EmissionGridMessage, Pollutant } from '../types/emissions';
 
 export interface RampStop {
@@ -8,7 +9,8 @@ export interface RampStop {
 
 export interface PollutantInfo {
   label: string;
-  description: string;
+  /** Message key for the human-readable name shown in tooltips. */
+  descriptionKey: MessageKey;
   stops: readonly RampStop[];
 }
 
@@ -19,7 +21,7 @@ export interface PollutantInfo {
 export const POLLUTANT_INFO: Record<Pollutant, PollutantInfo> = {
   NOx: {
     label: 'NOx',
-    description: 'Оксиды азота',
+    descriptionKey: 'pollutant.NOx',
     stops: [
       { t: 0, rgb: [56, 189, 248] },
       { t: 0.3, rgb: [250, 204, 21] },
@@ -30,7 +32,7 @@ export const POLLUTANT_INFO: Record<Pollutant, PollutantInfo> = {
   },
   CO: {
     label: 'CO',
-    description: 'Угарный газ',
+    descriptionKey: 'pollutant.CO',
     stops: [
       { t: 0, rgb: [34, 197, 94] },
       { t: 0.35, rgb: [163, 230, 53] },
@@ -41,7 +43,7 @@ export const POLLUTANT_INFO: Record<Pollutant, PollutantInfo> = {
   },
   'PM2.5': {
     label: 'PM2.5',
-    description: 'Мелкодисперсные частицы',
+    descriptionKey: 'pollutant.PM2.5',
     stops: [
       { t: 0, rgb: [148, 163, 184] },
       { t: 0.3, rgb: [180, 83, 9] },
@@ -52,7 +54,7 @@ export const POLLUTANT_INFO: Record<Pollutant, PollutantInfo> = {
   },
   PM10: {
     label: 'PM10',
-    description: 'Взвешенные частицы',
+    descriptionKey: 'pollutant.PM10',
     stops: [
       { t: 0, rgb: [22, 163, 74] },
       { t: 0.3, rgb: [74, 222, 128] },
@@ -63,7 +65,7 @@ export const POLLUTANT_INFO: Record<Pollutant, PollutantInfo> = {
   },
   CO2: {
     label: 'CO2',
-    description: 'Углекислый газ',
+    descriptionKey: 'pollutant.CO2',
     stops: [
       { t: 0, rgb: [30, 64, 175] },
       { t: 0.3, rgb: [56, 189, 248] },

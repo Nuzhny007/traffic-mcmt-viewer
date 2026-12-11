@@ -1,0 +1,107 @@
+import type { Messages } from './en';
+
+/** Russian UI strings. Typed against the English catalogue. */
+export const ru: Messages = {
+  'common.reset': 'сброс',
+
+  'status.idle': 'ожидание',
+  'status.connecting': 'подключение',
+  'status.open': 'online',
+  'status.closed': 'offline',
+
+  'language.label': 'Язык интерфейса',
+
+  'app.badge': 'этап 5 · фильтры и слои',
+  'app.hint': 'ЛКМ — выбрать трек · 1–6 — классы · H/Z — слои · Esc — сброс',
+  'app.footer.stream': 'WS-поток 10 Гц · TTL {ttl} с · Gaussian puff (HBEFA)',
+
+  'connection.title': 'WebSocket',
+  'connection.connecting': 'Подключение…',
+  'connection.reconnecting': 'Переподключение (попытка {attempt})…',
+  'connection.notStarted': 'Соединение не запущено',
+  'connection.backend': 'Backend:',
+  'connection.mock': 'или mock:',
+
+  'metric.fps': 'FPS',
+  'metric.tracks': 'Треков',
+  'metric.messages': 'Сообщ/с',
+  'metric.cameras': 'Камер',
+
+  'controls.title': 'Слои и фильтры',
+  'controls.resetTitle': 'Сбросить фильтры',
+  'controls.classTitle': '{label} — клавиша {key}, двойной клик: только этот класс',
+  'controls.cameraTitle': 'Камера: фильтр по зоне',
+  'controls.trails': 'Хвосты треков',
+  'controls.zones': 'Зоны камер',
+  'controls.minSpeed': 'Мин. скорость',
+  'controls.searchPlaceholder': 'трек #',
+  'controls.searchAria': 'Найти трек по номеру',
+  'controls.search': 'найти',
+  'controls.clearSearchTitle': 'Сбросить поиск',
+  'controls.notFound': 'трек #{id} не найден',
+  'controls.shown': 'показано {visible} из {total}',
+
+  'unit.kmh': 'км/ч',
+  'unit.ugm3': 'мкг/м³',
+  'unit.g': 'г',
+  'unit.kg': 'кг',
+  'unit.gs': 'г/с',
+
+  'emissions.title': 'Концентрации',
+  'emissions.toggle': 'Показывать слой',
+  'emissions.pollutantAria': 'Загрязнитель',
+  'emissions.opacity': 'прозрачность',
+  'emissions.max': 'max',
+  'emissions.p95': 'p95',
+  'emissions.mean': 'среднее',
+  'emissions.noField': 'нет поля {label}',
+  'emissions.grid': 'сетка {cols}×{rows}',
+  'emissions.age': '{seconds} с назад',
+  'emissions.frame': 'кадр {time}',
+
+  'pollutant.NOx': 'Оксиды азота',
+  'pollutant.CO': 'Угарный газ',
+  'pollutant.PM2.5': 'Мелкодисперсные частицы',
+  'pollutant.PM10': 'Взвешенные частицы',
+  'pollutant.CO2': 'Углекислый газ',
+
+  'class.car': 'Авто',
+  'class.truck': 'Грузовик',
+  'class.bus': 'Автобус',
+  'class.person': 'Пешеход',
+  'class.bike': 'Велосипед',
+  'class.unknown': 'Другое',
+
+  'track.title': 'Трек #{id}',
+  'track.class': 'Класс',
+  'track.camera': 'Камера',
+  'track.position': 'Позиция',
+  'track.speed': 'Скорость',
+  'track.trailPoints': 'Точек в хвосте',
+  'track.updated': 'Обновлён',
+  'track.updatedAgo': '{seconds} с назад',
+  'track.hiddenNote': 'скрыт текущим фильтром — на карте не показан',
+  'track.clear': 'Сбросить выбор',
+
+  'demo.badge.single': 'демо · мониторинг воздуха с дорожной камеры',
+  'demo.badge.dual': 'демо · две синхронные камеры · мониторинг воздуха',
+  'demo.badge.multi': 'демо · {count} синхронные камеры · мониторинг воздуха',
+  'demo.stage.tracks': 'Этап 1 · Обнаружение и трекинг объектов',
+  'demo.stage.nox': 'Этап 2 · Концентрации NOx над дорогой',
+  'demo.stage.pm25': 'Этап 3 · Концентрации PM2.5',
+  'demo.stage.final': 'Этап 4 · Суммарные выбросы по типам',
+  'demo.footer.stream':
+    'WS-поток 10 Гц · Gaussian puff (HBEFA) · концентрации и суммарные выбросы в реальном времени',
+  'demo.connection.waiting': 'Ожидание потока…',
+  'demo.videoUnavailable': 'Видео недоступно: {url}',
+  'demo.overlaySpeed': '#{id} · {speed} км/ч',
+  'demo.caption.aire':
+    'Камера cam-01 · Aire, FR · трекинг MCMT + обратная проекция треков на кадр',
+  'demo.caption.auburn1': 'Камера cam-01 · Auburn, AL · Toomer’s Corner',
+  'demo.caption.auburn2': 'Камера cam-02 · Auburn, AL · College St',
+  'demo.caption.cityflow': 'Камера {camera} · CityFlow S02 · общий перекрёсток',
+
+  'totals.title': 'Выбросы · HBEFA, накоплено с начала потока',
+  'totals.total': 'Всего выброшено:',
+  'totals.rate': '+{value} г/с',
+};

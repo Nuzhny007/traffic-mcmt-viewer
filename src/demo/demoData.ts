@@ -1,3 +1,4 @@
+import type { MessageKey, TranslateParams } from '../i18n';
 import type { GeoPointPx } from './homography';
 
 /** One camera rendered in the demo layout. */
@@ -6,8 +7,10 @@ export interface DemoCamera {
   cameraId: number;
   /** Human-readable camera name shown in the caption. */
   label: string;
-  /** Text under the video. */
-  caption: string;
+  /** Localised text under the video. */
+  captionKey: MessageKey;
+  /** Optional placeholders for `captionKey`. */
+  captionParams?: TranslateParams;
   videoUrl: string;
   videoSize: { width: number; height: number };
   /** Control points from this camera's `geo_bind.ini` ([lat, lon] <-> [px, py]). */
@@ -39,7 +42,7 @@ export const AIRE_DEMO: DemoScene = {
     {
       cameraId: 1,
       label: 'cam-01',
-      caption: 'Камера cam-01 · Aire, FR · трекинг MCMT + обратная проекция треков на кадр',
+      captionKey: 'demo.caption.aire',
       videoUrl: '/demo/Relaxing_highway_traffic.mp4',
       videoSize: { width: 1280, height: 720 },
       geoPoints: [
@@ -67,7 +70,7 @@ export const AUBURN_DEMO: DemoScene = {
     {
       cameraId: 1,
       label: 'cam-01',
-      caption: 'Камера cam-01 · Auburn, AL · Toomer’s Corner',
+      captionKey: 'demo.caption.auburn1',
       videoUrl: '/demo/auburn-cam-01.mp4',
       videoSize: { width: 1920, height: 1080 },
       // data/auburn_toomer/sync_videos/1_2021-05-09_22_24.ini
@@ -81,7 +84,7 @@ export const AUBURN_DEMO: DemoScene = {
     {
       cameraId: 2,
       label: 'cam-02',
-      caption: 'Камера cam-02 · Auburn, AL · College St',
+      captionKey: 'demo.caption.auburn2',
       videoUrl: '/demo/auburn-cam-02.mp4',
       videoSize: { width: 1920, height: 1080 },
       // data/auburn_toomer/sync_videos/2_2021-05-09_22_24.ini
@@ -114,7 +117,8 @@ export const CITYFLOW_S02_DEMO: DemoScene = {
     {
       cameraId: 6,
       label: 'c006',
-      caption: 'Камера c006 · CityFlow S02 · общий перекрёсток',
+      captionKey: 'demo.caption.cityflow',
+      captionParams: { camera: 'c006' },
       videoUrl: '/demo/cityflow-s02-c006.mp4',
       videoSize: { width: 1280, height: 720 },
       // Derived from GT box ground centres: cf-s02-c006.
@@ -128,7 +132,8 @@ export const CITYFLOW_S02_DEMO: DemoScene = {
     {
       cameraId: 7,
       label: 'c007',
-      caption: 'Камера c007 · CityFlow S02 · общий перекрёсток',
+      captionKey: 'demo.caption.cityflow',
+      captionParams: { camera: 'c007' },
       videoUrl: '/demo/cityflow-s02-c007.mp4',
       videoSize: { width: 1280, height: 720 },
       // Derived from GT box ground centres: cf-s02-c007.
@@ -142,7 +147,8 @@ export const CITYFLOW_S02_DEMO: DemoScene = {
     {
       cameraId: 8,
       label: 'c008',
-      caption: 'Камера c008 · CityFlow S02 · общий перекрёсток',
+      captionKey: 'demo.caption.cityflow',
+      captionParams: { camera: 'c008' },
       videoUrl: '/demo/cityflow-s02-c008.mp4',
       videoSize: { width: 1280, height: 720 },
       // Derived from GT box ground centres: cf-s02-c008.
@@ -156,7 +162,8 @@ export const CITYFLOW_S02_DEMO: DemoScene = {
     {
       cameraId: 9,
       label: 'c009',
-      caption: 'Камера c009 · CityFlow S02 · общий перекрёсток',
+      captionKey: 'demo.caption.cityflow',
+      captionParams: { camera: 'c009' },
       videoUrl: '/demo/cityflow-s02-c009.mp4',
       videoSize: { width: 1280, height: 720 },
       // Derived from GT box ground centres: cf-s02-c009.

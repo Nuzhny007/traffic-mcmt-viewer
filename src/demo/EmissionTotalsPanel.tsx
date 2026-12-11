@@ -3,21 +3,28 @@ import { useEffect, useRef, useState } from 'react';
 import { useEmissionStore } from '../store/emissionStore';
 import { POLLUTANTS, type Pollutant } from '../types/emissions';
 import { POLLUTANT_INFO } from '../emissions/palette';
+import { useTranslation } from '../i18n/useTranslation';
 
-function formatGrams(value: number): string {
+interface FormattedMass {
+  value: string;
+  /** Message key for the unit; kg is used for large totals. */
+  unit: 'unit.g' | 'unit.kg';
+}
+
+function formatGrams(value: number): FormattedMass {
   if (value >= 100_000) {
-    return `${(value / 1000).toFixed(1)} кг`;
+    return { value: (value / 1000).toFixed(1), unit: 'unit.kg' };
   }
   if (value >= 1000) {
-    return `${(value / 1000).toFixed(2)} кг`;
+    return { value: (value / 1000).toFixed(2), unit: 'unit.kg' };
   }
   if (value >= 100) {
-    return value.toFixed(0);
+    return { value: value.toFixed(0), unit: 'unit.g' };
   }
   if (value >= 10) {
-    return value.toFixed(1);
+    return { value: value.toFixed(1), unit: 'unit.g' };
   }
-  return value.toFixed(2);
+  return { value: value.toFixed(2), unit: 'unit.g' };
 }
 
 function formatRate(value: number | null): string {
@@ -42,17 +49,21 @@ interface TotalsRowProps {
 }
 
 function TotalsRow({ pollutant, total, rate, bar }: TotalsRowProps) {
+  const { t } = useTranslation();
   const info = POLLUTANT_INFO[pollutant];
+  const mass = formatGrams(total);
   return (
     <div className="totals-row">
-      <span className="totals-name" title={info.description}>
+      <span className="totals-name" title={t(info.descriptionKey)}>
         {info.label}
       </span>
       <span className="totals-bar">
         <i style={{ width: `${Math.max(2, Math.round(bar * 100))}%` }} />
       </span>
-      <span className="totals-value">{formatGrams(total)} г</span>
-      <span className="totals-rate">+{formatRate(rate)} г/с</span>
+      <span className="totals-value">
+        {mass.value} {t(mass.unit)}
+      </span>
+      <span className="totals-rate">{t('totals.rate', { value: formatRate(rate) })}</span>
     </div>
   );
 }
@@ -63,6 +74,7 @@ function TotalsRow({ pollutant, total, rate, bar }: TotalsRowProps) {
  * derived client-side from consecutive 1 Hz frames. Updates once per second.
  */
 export function EmissionTotalsPanel() {
+  const { t } = useTranslation();
   const totals = useEmissionStore((state) => state.totals);
   const available = useEmissionStore((state) => state.available);
 
@@ -101,10 +113,11 @@ export function EmissionTotalsPanel() {
   const logMax = Math.log10(1 + maxTotal);
 
   const grand = POLLUTANTS.reduce((sum, pollutant) => sum + (totals[pollutant] ?? 0), 0);
+  const grandMass = formatGrams(grand);
 
   return (
     <aside className="hud hud-totals">
-      <div className="hud-title">Выбросы · HBEFA, накоплено с начала потока</div>
+      <div className="hud-title">{t('totals.title')}</div>
       <div className="totals-rows">
         {POLLUTANTS.map((pollutant) => {
           const total = totals[pollutant] ?? 0;
@@ -121,7 +134,10 @@ export function EmissionTotalsPanel() {
         })}
       </div>
       <div className="totals-grand">
-        Всего выброшено: <b>{formatGrams(grand)} г</b>
+        {t('totals.total')}{' '}
+        <b>
+          {grandMass.value} {t(grandMass.unit)}
+        </b>
       </div>
     </aside>
   );
