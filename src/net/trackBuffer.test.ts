@@ -158,15 +158,44 @@ describe('TrackBuffer', () => {
     expect(buffer.get(2)).toBeDefined();
   });
 
-  it('returns a cached list that is invalidated on change', () => {
+  it('exposes the SoA columns by dense slot', () => {
     const buffer = new TrackBuffer();
     buffer.apply([update(1, [5.0, 45.0])], 'delta', 1000);
-    const first = buffer.list();
+    buffer.apply([update(2, [5.1, 45.1], { class: 'bus' })], 'delta', 1001);
 
-    expect(buffer.list()).toBe(first);
+    expect(buffer.size).toBe(2);
+    expect(buffer.idAt(0)).toBe(1);
+    expect(buffer.idAt(1)).toBe(2);
+    expect(buffer.lonAt(1)).toBe(5.1);
+    expect(buffer.latAt(1)).toBe(45.1);
+    expect(buffer.classAt(1)).toBe('bus');
+    expect(buffer.trailLengthAt(0)).toBe(1);
+  });
 
-    buffer.apply([update(2, [5.1, 45.1])], 'delta', 1001);
-    expect(buffer.list()).not.toBe(first);
-    expect(buffer.list()).toHaveLength(2);
+  it('swap-removes slots without leaking the previous track state', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply(
+      [
+        update(10, [5.0, 45.0], {
+          views: [{ camera_id: 1, position: [5.0, 45.0] }],
+        }),
+        update(20, [6.0, 46.0], {
+          class: 'truck',
+          views: [{ camera_id: 2, position: [6.0, 46.0] }],
+        }),
+      ],
+      'delta',
+      1000,
+    );
+
+    expect(buffer.remove([10])).toBe(1);
+
+    expect(buffer.size).toBe(1);
+    expect(buffer.idAt(0)).toBe(20);
+    const track = buffer.get(20);
+    expect(track?.className).toBe('truck');
+    expect(track?.position).toEqual([6.0, 46.0]);
+    expect(track?.trail).toEqual([[6.0, 46.0]]);
+    expect(track?.views.map((view) => view.cameraId)).toEqual([2]);
   });
 });

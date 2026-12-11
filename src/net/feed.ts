@@ -83,13 +83,15 @@ function pushStats(): void {
   windowStartedAt = now;
 
   // Per-class/camera totals feed the filter chips. One pass per second over the
-  // buffer is cheap even at a few thousand tracks and keeps React out of the
-  // 10 Hz path.
+  // SoA columns is cheap even at a few thousand tracks and keeps React out of
+  // the 10 Hz path.
   const classCounts: Record<string, number> = {};
   const cameraCounts: Record<number, number> = {};
-  for (const track of trackBuffer.list()) {
-    classCounts[track.className] = (classCounts[track.className] ?? 0) + 1;
-    cameraCounts[track.cameraId] = (cameraCounts[track.cameraId] ?? 0) + 1;
+  for (let slot = 0; slot < trackBuffer.size; slot += 1) {
+    const className = trackBuffer.classAt(slot);
+    classCounts[className] = (classCounts[className] ?? 0) + 1;
+    const cameraId = trackBuffer.cameraAt(slot);
+    cameraCounts[cameraId] = (cameraCounts[cameraId] ?? 0) + 1;
   }
 
   useTrackingStore.getState().setStats({

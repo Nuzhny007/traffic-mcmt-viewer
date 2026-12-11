@@ -150,7 +150,7 @@ async function profile(url) {
       return {
         hud: metrics.map((node) => node.textContent.trim()),
         viewport: [window.innerWidth, window.innerHeight],
-        tracks: Number((metrics.find((node) => node.textContent.includes('Треков'))?.textContent ?? '').replace(/\\D+/g, '')),
+        tracks: Number((metrics[1]?.textContent ?? '').replace(/\\D+/g, '')),
         frameMs: { p50: q(0.5), p95: q(0.95), max: Math.round(deltas.at(-1) * 10) / 10 },
         fps: Math.round(1000 / (deltas.reduce((a, b) => a + b, 0) / deltas.length)),
         heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,

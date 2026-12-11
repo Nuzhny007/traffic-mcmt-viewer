@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { appConfig } from '../config';
 import { nowMs } from '../domain/clock';
-import { deadReckon, fadeAlpha } from '../domain/motion';
+import { deadReckonInto, fadeAlpha } from '../domain/motion';
 import { useTranslation } from '../i18n/useTranslation';
 import { trackBuffer } from '../net/feed';
+import { MAX_TRAIL_POINTS } from '../net/trackBuffer';
 import { trackColor, type DemoCamera } from './demoData';
 import { expectedVideoTime } from './demoClock';
 import { applyHomography, homographyFromPoints, type Homography } from './homography';
@@ -75,6 +76,10 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
     }
 
     let frame = 0;
+    // Reused per frame: trails are copied out of the SoA buffer into this flat
+    // [lon, lat, ...] array, so the overlay allocates nothing while drawing.
+    const trailScratch = new Float64Array(MAX_TRAIL_POINTS * 2);
+    const head: [number, number] = [0, 0];
 
     const syncPlayback = (video: HTMLVideoElement): void => {
       const expected = expectedVideoTime();
@@ -160,7 +165,8 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
     const drawTrack = (
       ctx: CanvasRenderingContext2D,
       id: number,
-      trail: readonly [number, number][],
+      trail: Float64Array,
+      trailPoints: number,
       speedKmh: number,
       head: { x: number; y: number; lon: number; lat: number },
       width: number,
@@ -170,11 +176,16 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
       const color = trackColor(id);
 
       // Trail history as a fading polyline.
-      if (trail.length > 1) {
+      if (trailPoints > 1) {
         ctx.beginPath();
-        for (let i = 0; i < trail.length; i += 1) {
-          const [lon, lat] = trail[i];
-          const point = project(homography, lon, lat, width, height);
+        for (let i = 0; i < trailPoints; i += 1) {
+          const point = project(
+            homography,
+            trail[i * 2]!,
+            trail[i * 2 + 1]!,
+            width,
+            height,
+          );
           if (i === 0) {
             ctx.moveTo(point.x, point.y);
           } else {
@@ -248,32 +259,63 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
 
       const now = nowMs();
       const ttl = Math.min(appConfig.trackTtlMs, DEMO_TRACK_TTL_MS);
-      for (const track of trackBuffer.list()) {
+      // Camera columns can appear after the effect starts (the feed connects
+      // later), so resolve the column on every frame instead of once.
+      const column = trackBuffer.viewColumn(camera.cameraId);
+      for (let slot = 0; slot < trackBuffer.size; slot += 1) {
         // The global track can be visible from both cameras. Draw this panel
         // only when the current camera has its own projection; a view that the
         // camera has not refreshed fades out on its own TTL even while the
         // global track is still alive in the other camera.
-        const view = track.views.find((item) => item.cameraId === camera.cameraId);
-        const singleCamera = track.views.length === 0 && track.cameraId === camera.cameraId;
-        if (!view && !singleCamera) {
+        const hasView = column >= 0 && trackBuffer.hasView(slot, column);
+        const singleCamera =
+          !hasView && trackBuffer.cameraAt(slot) === camera.cameraId;
+        if (!hasView && !singleCamera) {
           continue;
         }
-        const motion = view ?? track;
-        const trail = view ? view.trail : track.trail;
-        const speedKmh = view ? view.speedKmh : track.speedKmh;
-        const ageMs = now - motion.lastSeen;
+
+        const lon = hasView
+          ? trackBuffer.viewLonAt(slot, column)
+          : trackBuffer.lonAt(slot);
+        const lat = hasView
+          ? trackBuffer.viewLatAt(slot, column)
+          : trackBuffer.latAt(slot);
+        const vx = hasView
+          ? trackBuffer.viewVxAt(slot, column)
+          : trackBuffer.vxAt(slot);
+        const vy = hasView
+          ? trackBuffer.viewVyAt(slot, column)
+          : trackBuffer.vyAt(slot);
+        const speedKmh = hasView
+          ? trackBuffer.viewSpeedAt(slot, column)
+          : trackBuffer.speedAt(slot);
+        const lastSeen = hasView
+          ? trackBuffer.viewLastSeenAt(slot, column)
+          : trackBuffer.lastSeenAt(slot);
+        const ageMs = now - lastSeen;
         if (ageMs > ttl) {
           continue;
         }
+
+        const trailPoints = hasView
+          ? trackBuffer.writeViewTrail(slot, column, trailScratch, 0, 2)
+          : trackBuffer.writeTrail(slot, trailScratch, 0, 2);
         const alpha = fadeAlpha(ageMs, ttl);
-        const dead = deadReckon(motion, now);
-        const head = project(homography, dead[0], dead[1], cssWidth, cssHeight);
+        deadReckonInto(lon, lat, vx, vy, lastSeen, now, head);
+        const projected = project(
+          homography,
+          head[0],
+          head[1],
+          cssWidth,
+          cssHeight,
+        );
         drawTrack(
           ctx,
-          track.id,
-          trail,
+          trackBuffer.idAt(slot),
+          trailScratch,
+          trailPoints,
           speedKmh,
-          { x: head.x, y: head.y, lon: dead[0], lat: dead[1] },
+          { x: projected.x, y: projected.y, lon: head[0], lat: head[1] },
           cssWidth,
           cssHeight,
           alpha,

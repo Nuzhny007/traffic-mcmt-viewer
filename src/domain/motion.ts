@@ -29,31 +29,57 @@ const METERS_PER_DEG_LON_EQUATOR = 111_320;
  * is what the `VITE_MAP_ANIMATE=false` switch does.
  */
 export function deadReckon(track: MotionTrack, atMs: number | null): Vec2 {
-  if (atMs === null) {
-    return track.position;
-  }
-
-  const dt = Math.min(Math.max(atMs - track.lastSeen, 0), MAX_EXTRAPOLATION_MS) / 1000;
-  if (dt <= 0) {
-    return track.position;
-  }
-
   const [vx, vy] = track.velocity;
-  if (!Number.isFinite(vx) || !Number.isFinite(vy) || Math.hypot(vx, vy) < MIN_SPEED_MPS) {
-    return track.position;
+  const target: Vec2 = [track.position[0], track.position[1]];
+  deadReckonInto(
+    track.position[0],
+    track.position[1],
+    vx,
+    vy,
+    track.lastSeen,
+    atMs,
+    target,
+  );
+  return target;
+}
+
+/**
+ * Allocation-free variant used by the deck.gl accessors and the video overlay:
+ * writes `[lon, lat]` into `target` and returns it.
+ */
+export function deadReckonInto(
+  lon: number,
+  lat: number,
+  vx: number,
+  vy: number,
+  lastSeen: number,
+  atMs: number | null,
+  target: number[],
+): number[] {
+  target[0] = lon;
+  target[1] = lat;
+  if (atMs === null) {
+    return target;
   }
 
-  const latitude = track.position[1];
-  const metersPerDegLon = METERS_PER_DEG_LON_EQUATOR * Math.cos((latitude * Math.PI) / 180);
+  const dt = Math.min(Math.max(atMs - lastSeen, 0), MAX_EXTRAPOLATION_MS) / 1000;
+  if (dt <= 0) {
+    return target;
+  }
+
+  if (!Number.isFinite(vx) || !Number.isFinite(vy) || Math.hypot(vx, vy) < MIN_SPEED_MPS) {
+    return target;
+  }
+
+  const metersPerDegLon = METERS_PER_DEG_LON_EQUATOR * Math.cos((lat * Math.PI) / 180);
   if (!(metersPerDegLon > 1)) {
     // Near the poles the longitude scale degenerates; keep the last fix.
-    return track.position;
+    return target;
   }
 
-  return [
-    track.position[0] + (vx * dt) / metersPerDegLon,
-    track.position[1] + (vy * dt) / METERS_PER_DEG_LAT,
-  ];
+  target[0] = lon + (vx * dt) / metersPerDegLon;
+  target[1] = lat + (vy * dt) / METERS_PER_DEG_LAT;
+  return target;
 }
 
 /** True when `head` is far enough from `tail` to be worth appending. */

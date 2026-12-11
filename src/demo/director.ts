@@ -60,9 +60,10 @@ export function startDirector(): () => void {
       // details card is visible in the recording.
       emissions.setVisible(true);
       let best: { id: number; points: number } | null = null;
-      for (const track of trackBuffer.list()) {
-        if (!best || track.trail.length > best.points) {
-          best = { id: track.id, points: track.trail.length };
+      for (let slot = 0; slot < trackBuffer.size; slot += 1) {
+        const points = trackBuffer.trailLengthAt(slot);
+        if (!best || points > best.points) {
+          best = { id: trackBuffer.idAt(slot), points };
         }
       }
       if (best) {

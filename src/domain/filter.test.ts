@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterTracks, matchesFilter, parseTrackQuery } from './filter';
+import {
+  filterTrackIndices,
+  matchesFilter,
+  parseTrackQuery,
+  type TrackFilter,
+} from './filter';
+import { TrackBuffer } from '../net/trackBuffer';
 import type { LiveTrack } from '../net/trackBuffer';
 import { DEFAULT_VIEW } from '../store/viewStore';
 
@@ -17,6 +23,28 @@ function track(overrides: Partial<LiveTrack> = {}): LiveTrack {
     lastSeen: 1_000,
     ...overrides,
   };
+}
+
+function bufferOf(tracks: readonly LiveTrack[]): TrackBuffer {
+  const buffer = new TrackBuffer();
+  buffer.apply(
+    tracks.map((item) => ({
+      global_id: item.id,
+      camera_id: item.cameraId,
+      class: item.className,
+      position: item.position,
+      speed_kmh: item.speedKmh,
+    })),
+    'delta',
+    1_000,
+  );
+  return buffer;
+}
+
+function visibleIds(buffer: TrackBuffer, filter: TrackFilter): number[] {
+  return Array.from(filterTrackIndices(buffer, filter), (slot) =>
+    buffer.idAt(slot),
+  );
 }
 
 const ALL = { ...DEFAULT_VIEW };
@@ -73,31 +101,40 @@ describe('matchesFilter', () => {
   });
 });
 
-describe('filterTracks', () => {
-  it('returns the input array untouched for the default view', () => {
-    const tracks = [track(), track({ id: 2, className: 'bus' })];
+describe('filterTrackIndices', () => {
+  it('returns every slot for the default view', () => {
+    const buffer = bufferOf([track(), track({ id: 2, className: 'bus' })]);
 
-    expect(filterTracks(tracks, ALL)).toBe(tracks);
+    expect(visibleIds(buffer, ALL)).toEqual([1, 2]);
   });
 
   it('filters by class and camera together', () => {
-    const tracks = [
+    const buffer = bufferOf([
       track({ id: 1, className: 'car', cameraId: 1 }),
       track({ id: 2, className: 'car', cameraId: 2 }),
       track({ id: 3, className: 'bus', cameraId: 1 }),
-    ];
+    ]);
 
-    const visible = filterTracks(tracks, { ...ALL, classes: ['car'], cameras: [2] });
-
-    expect(visible.map((item) => item.id)).toEqual([2]);
+    expect(
+      visibleIds(buffer, { ...ALL, classes: ['car'], cameras: [2] }),
+    ).toEqual([2]);
   });
 
   it('can return an empty list', () => {
-    const visible = filterTracks([track({ className: 'car' })], {
-      ...ALL,
-      classes: ['truck'],
-    });
+    const buffer = bufferOf([track({ className: 'car' })]);
 
-    expect(visible).toEqual([]);
+    expect(
+      visibleIds(buffer, { ...ALL, classes: ['truck'] }),
+    ).toEqual([]);
+  });
+
+  it('narrows to one id from the search box', () => {
+    const buffer = bufferOf([
+      track({ id: 1 }),
+      track({ id: 2 }),
+      track({ id: 3 }),
+    ]);
+
+    expect(visibleIds(buffer, { ...ALL, query: '#2' })).toEqual([2]);
   });
 });

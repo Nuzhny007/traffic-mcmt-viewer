@@ -261,9 +261,12 @@ src/
   domain/filter.ts          # фильтр треков и разбор «#1042»
   store/trackingStore.ts    # Zustand: соединение, зоны, выбор, статистика
   store/viewStore.ts        # Zustand: фильтры и слои + URL/localStorage
+  store/i18nStore.ts        # Zustand: язык + localStorage/?lang=
+  i18n/en.ts, i18n/ru.ts    # каталоги строк интерфейса
+  i18n/useTranslation.ts    # хук t() для компонентов
   net/protocol.ts           # валидация кадров WS
   net/wsClient.ts           # reconnect, heartbeat watchdog, backoff
-  net/trackBuffer.ts        # мутабельный буфер треков (вне React)
+  net/trackBuffer.ts        # SoA-буфер: слоты, хвосты, виды камер (typed arrays)
   net/emissionBuffer.ts     # последний emission_grid (вне React)
   net/feed.ts               # склейка сокета, буферов и store
   emissions/palette.ts      # цветовые шкалы и растеризация поля
@@ -274,6 +277,7 @@ src/
   components/ControlPanel.tsx # классы/камеры/слои/поиск
   components/TrackDetails.tsx # карточка выбранного трека
   components/EmissionPanel.tsx # панель концентраций
+  components/LanguageSwitcher.tsx # переключатель en/ru
   demo/staticData.ts        # статические данные для unit-тестов
 mock/
   mock_server.py            # генератор потока (Python/aiohttp)
@@ -318,10 +322,14 @@ docs/protocol.md            # описание протокола WS v1
 - [x] **Этап 0** — каркас Vite + React + TS, карта MapLibre, `MapboxOverlay`,
       статические `PolygonLayer` (зоны камер) и `ScatterplotLayer` (треки),
       `PathLayer` (хвосты), выбор трека, FPS-счётчик, базовый store и типы протокола.
-- [ ] Этап 1 — уточнение слоёв/стилей.- [x] **Этап 2** — WebSocket-клиент с reconnect/backoff и heartbeat-контролем,
+- [x] **Этап 1** — уточнение слоёв и стилей: единые фабрики `src/layers/*`
+      (точки, хвосты, зоны камер с подписями, слой концентраций), палитра
+      классов, подсветка и карточка выбранного трека, сглаженные хвосты,
+      стилизованные панели HUD.
+- [x] **Этап 2** — WebSocket-клиент с reconnect/backoff и heartbeat-контролем,
       валидация кадров, mock-сервер на Python/aiohttp (60 треков @ 10 Гц),
       live-зоны камер, `id_merge`, TTL-очистка, счётчики треков и сообщений.
-      Высокочастотные данные идут в мутабельный `TrackBuffer`, deck.gl
+      Высокочастотные данные идут в мутабельный SoA `TrackBuffer`, deck.gl
       обновляется из `requestAnimationFrame` — без React-рендера на сообщение.
 - [x] **Этап 2b** — совместимость с C++ `trafficmcmt_map_gateway`:
       `tracks_remove`, `snapshot` при подключении, `speed_kmh`, `trail` только
@@ -333,7 +341,13 @@ docs/protocol.md            # описание протокола WS v1
 - [x] **Этап 3a** — интерполяция: dead reckoning по `velocity` не дальше 150 мс,
       хвост дотягивается до анимированного маркера, потерянные треки гаснут,
       TTL и анимация считаются по монотонным часам (`performance.now()`).
-- [ ] Этап 3b — typed-array буферы (SoA) вместо массива объектов.
+- [x] **Этап 3b** — typed-array буферы (SoA): треки лежат в плоских
+      `Float64Array`/`Float32Array`/`Uint8Array` колонках, индексируемых плотным
+      слотом; хвосты — строки фиксированной длины в одном массиве, виды камер —
+      отдельные колонки по `camera_id`. Удаление — swap-remove, поиск по id —
+      `Map<number, slot>`. Слои deck.gl читают колонки через `*At()` и
+      preallocated `target`, поэтому на сообщение и кадр не создаётся объектов;
+      материализация в `LiveTrack` осталась только для карточки трека и тестов.
 - [ ] Этап 3c — интерполяция по времени кадра из потока (нужны корректные
       `timestamp` из этапа 7 TrafficMCMT).
 - [x] **Этап 4** — 1000 треков с 40-точечными хвостами держат 53–55 FPS
@@ -342,6 +356,10 @@ docs/protocol.md            # описание протокола WS v1
 - [x] **Этап 5** — фильтры и панель управления: классы и камеры (с счётчиками),
       хвосты, зоны, минимальная скорость, поиск по номеру трека, прозрачность
       концентраций; состояние живёт в URL и localStorage.
+- [x] **Локализация** — английский и русский каталоги (`src/i18n/en.ts`,
+      `src/i18n/ru.ts`), ключи типизированы по английскому; переключатель в
+      шапке, параметр `?lang=`, выбор в `localStorage`, обновление `<html lang>`.
+      Переведены все панели, демо-оверлеи и сообщения об ошибках.
 - [x] **Демо-режим** — `?demo=1`: видео камеры с CarsCounting-оверлеем из
       живого потока (обратная гомография по `geo_bind.ini`), автосценарий
       переключения слоёв выбросов, панель накопленных `totals_g`, запись

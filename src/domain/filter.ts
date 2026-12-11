@@ -1,4 +1,4 @@
-import type { LiveTrack } from '../net/trackBuffer';
+import type { TrackBuffer } from '../net/trackBuffer';
 import { ALL_CLASSES, type TrackClass } from './classes';
 
 /** Active track filter, derived from `viewStore`. */
@@ -13,6 +13,14 @@ export interface TrackFilter {
   query: string;
 }
 
+/** The scalar fields the filter needs; a materialized `LiveTrack` fits too. */
+export interface FilterableTrack {
+  id: number;
+  className: string;
+  cameraId: number;
+  speedKmh: number;
+}
+
 /** Parses `#1042` / `1042`; returns null for anything that is not an id. */
 export function parseTrackQuery(query: string): number | null {
   const trimmed = query.trim().replace(/^#/, '');
@@ -23,7 +31,7 @@ export function parseTrackQuery(query: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-export function matchesFilter(track: LiveTrack, filter: TrackFilter): boolean {
+export function matchesFilter(track: FilterableTrack, filter: TrackFilter): boolean {
   if (!filter.classes.includes(track.className as TrackClass)) {
     return false;
   }
@@ -41,21 +49,52 @@ export function matchesFilter(track: LiveTrack, filter: TrackFilter): boolean {
 }
 
 /**
- * Filters the live tracks once per change, never per animation frame: at
- * 1000 tracks a per-frame predicate would run 60 000 times per second.
+ * Returns the slots of the tracks that pass the filter.
+ *
+ * Reads the SoA columns directly and allocates only the index array, which is
+ * rebuilt when the buffer or the filter changes — never per animation frame.
  */
-export function filterTracks(
-  tracks: readonly LiveTrack[],
+export function filterTrackIndices(
+  buffer: TrackBuffer,
   filter: TrackFilter,
-): LiveTrack[] {
+): Uint32Array {
+  const total = buffer.size;
+  const out = new Uint32Array(total);
+  const queryId = parseTrackQuery(filter.query);
+
   // The default filter keeps everything; skip the predicate entirely.
   if (
     filter.classes.length === ALL_CLASSES.length &&
     filter.cameras.length === 0 &&
     filter.minSpeedKmh <= 0 &&
-    parseTrackQuery(filter.query) === null
+    queryId === null
   ) {
-    return tracks as LiveTrack[];
+    for (let slot = 0; slot < total; slot += 1) {
+      out[slot] = slot;
+    }
+    return out;
   }
-  return tracks.filter((track) => matchesFilter(track, filter));
+
+  let count = 0;
+  for (let slot = 0; slot < total; slot += 1) {
+    if (!filter.classes.includes(buffer.classAt(slot) as TrackClass)) {
+      continue;
+    }
+    if (
+      filter.cameras.length > 0 &&
+      !filter.cameras.includes(buffer.cameraAt(slot))
+    ) {
+      continue;
+    }
+    if (filter.minSpeedKmh > 0 && buffer.speedAt(slot) < filter.minSpeedKmh) {
+      continue;
+    }
+    if (queryId !== null && buffer.idAt(slot) !== queryId) {
+      continue;
+    }
+    out[count] = slot;
+    count += 1;
+  }
+
+  return count === total ? out : out.subarray(0, count);
 }

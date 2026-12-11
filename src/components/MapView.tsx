@@ -9,7 +9,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 
 import { appConfig } from '../config';
 import { nowMs } from '../domain/clock';
-import { filterTracks } from '../domain/filter';
+import { filterTrackIndices } from '../domain/filter';
 import { MAX_EXTRAPOLATION_MS } from '../domain/motion';
 import {
   createCameraLabelLayer,
@@ -20,7 +20,6 @@ import { createTrackPathLayer } from '../layers/createTrackPathLayer';
 import { createTrackPointLayer } from '../layers/createTrackPointLayer';
 import { emissionBuffer } from '../net/emissionBuffer';
 import { trackBuffer } from '../net/feed';
-import type { LiveTrack } from '../net/trackBuffer';
 import { useEmissionStore } from '../store/emissionStore';
 import { useTrackingStore } from '../store/trackingStore';
 import { useViewStore } from '../store/viewStore';
@@ -67,6 +66,29 @@ function zonesBounds(zones: readonly CameraZone[]): Bounds | null {
   return boundsOf(points);
 }
 
+/** Bounds over the current track positions, without materializing objects. */
+function trackBounds(): Bounds | null {
+  if (trackBuffer.size === 0) {
+    return null;
+  }
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (let slot = 0; slot < trackBuffer.size; slot += 1) {
+    const lon = trackBuffer.lonAt(slot);
+    const lat = trackBuffer.latAt(slot);
+    minLon = Math.min(minLon, lon);
+    minLat = Math.min(minLat, lat);
+    maxLon = Math.max(maxLon, lon);
+    maxLat = Math.max(maxLat, lat);
+  }
+  return [
+    [minLon, minLat],
+    [maxLon, maxLat],
+  ];
+}
+
 interface MapViewProps {
   selectedId: number | null;
   onSelect: (id: number | null) => void;
@@ -87,6 +109,8 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
 
   const zones = useTrackingStore((state) => state.zones);
   const zoneList = useMemo(() => Array.from(zones.values()), [zones]);
+  // Slots of the currently visible tracks, shared with the picking handler.
+  const visibleRef = useRef<Uint32Array>(new Uint32Array(0));
 
   // Imperative render loop: WebSocket messages only bump `trackBuffer.version`,
   // layers are rebuilt from the mutable buffer on the next animation frame.
@@ -105,9 +129,9 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
     let lastZones: typeof zoneList | null = null;
     let lastEmissionKey = '';
     let lastRenderAt = 0;
-    // Filtered track list, recomputed when either the data or the filter
+    // Filtered track slots, recomputed when either the data or the filter
     // changes — never inside the per-frame path.
-    let visible: LiveTrack[] = [];
+    let visible: Uint32Array<ArrayBufferLike> = new Uint32Array(0);
     let visibleVersion = -1;
     let visibleViewVersion = -1;
 
@@ -141,7 +165,8 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
       lastRenderAt = now;
 
       if (visibleVersion !== trackBuffer.version || visibleViewVersion !== view.version) {
-        visible = filterTracks(trackBuffer.list(), view);
+        visible = filterTrackIndices(trackBuffer, view);
+        visibleRef.current = visible;
         visibleVersion = trackBuffer.version;
         visibleViewVersion = view.version;
         const store = useTrackingStore.getState();
@@ -170,11 +195,24 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
       }
       if (view.showTrails) {
         layers.push(
-          createTrackPathLayer(visible, trailAtMs, fadeAtMs, appConfig.trackTtlMs),
+          createTrackPathLayer(
+            trackBuffer,
+            visible,
+            trailAtMs,
+            fadeAtMs,
+            appConfig.trackTtlMs,
+          ),
         );
       }
       layers.push(
-        createTrackPointLayer(visible, selectedId, atMs, fadeAtMs, appConfig.trackTtlMs),
+        createTrackPointLayer(
+          trackBuffer,
+          visible,
+          selectedId,
+          atMs,
+          fadeAtMs,
+          appConfig.trackTtlMs,
+        ),
       );
 
       overlay.setProps({ layers });
@@ -187,8 +225,8 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
   useEffect(() => {
     overlay.setProps({
       onClick: (info: PickingInfo) => {
-        const track = info.object as LiveTrack | undefined;
-        onSelect(track ? track.id : null);
+        const slot = info.index >= 0 ? visibleRef.current[info.index] : undefined;
+        onSelect(slot === undefined ? null : trackBuffer.idAt(slot));
       },
       getCursor: ({ isHovering, isDragging }) =>
         isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
@@ -220,9 +258,7 @@ export function MapView({ selectedId, onSelect }: MapViewProps) {
       return;
     }
 
-    const bounds =
-      zonesBounds(zoneList) ??
-      boundsOf(trackBuffer.list().map((track) => track.position));
+    const bounds = zonesBounds(zoneList) ?? trackBounds();
     if (!bounds) {
       return;
     }
