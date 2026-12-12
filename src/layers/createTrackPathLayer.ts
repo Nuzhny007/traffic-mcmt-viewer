@@ -2,7 +2,7 @@ import { PathLayer } from '@deck.gl/layers';
 import type { Color } from '@deck.gl/core';
 
 import { classColor } from '../domain/classes';
-import { deadReckonInto, fadeAlpha } from '../domain/motion';
+import { fadeAlpha } from '../domain/motion';
 import { MAX_TRAIL_POINTS, type TrackBuffer } from '../net/trackBuffer';
 
 /** Trail plus the extrapolated head. */
@@ -58,15 +58,7 @@ function rebuildPaths(
       point += 1;
     }
 
-    deadReckonInto(
-      buffer.lonAt(slot),
-      buffer.latAt(slot),
-      buffer.vxAt(slot),
-      buffer.vyAt(slot),
-      buffer.lastSeenAt(slot),
-      atMs,
-      head,
-    );
+    buffer.writePosition(slot, atMs, head);
 
     const last = (point - 1) * 3;
     const distinct =
@@ -90,7 +82,7 @@ export function createTrackPathLayer(
   buffer: TrackBuffer,
   /** Slots of the tracks that pass the filter, in buffer order. */
   slots: Uint32Array,
-  /** Monotonic render time, or null to draw the raw last position. */
+  /** Stream playback time, or null to draw the raw last position. */
   atMs: number | null,
   /** Quantised time for the fade colour; slower than `atMs` on purpose. */
   fadeAtMs: number | null,

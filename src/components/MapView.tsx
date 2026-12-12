@@ -116,7 +116,7 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
   // layers are rebuilt from the mutable buffer on the next animation frame.
   // No React render is involved per message.
   //
-  // While dead reckoning is possible (a frame arrived in the last ~150 ms) the
+  // While the stream clock is live (a frame arrived in the last ~150 ms) the
   // layers are rebuilt every frame so markers move smoothly between the 10 Hz
   // updates. Otherwise the loop still ticks 4 times per second, which keeps the
   // stale-track fade and the TTL removal visible without burning a full 60 fps
@@ -175,9 +175,17 @@ function DeckOverlay({ selectedId, onSelect }: MapViewProps) {
         }
       }
 
-      const atMs = appConfig.animate ? now : null;
+      // Stream playback time: the data time to draw, one frame behind the
+      // newest update so the layers interpolate instead of extrapolating.
+      // Without timestamped frames the buffer returns null and we fall back to
+      // local receipt time.
+      const playback = appConfig.animate ? trackBuffer.playbackAt(now) : null;
+      const atMs = appConfig.animate ? (playback ?? now) : null;
+      // Trails are rebuilt at ~15 Hz; quantise the playback clock, not the local
+      // one, so the path head lands on the same interpolated position.
       const trailAtMs =
-        atMs === null ? null : Math.floor(now / TRAIL_UPDATE_MS) * TRAIL_UPDATE_MS;
+        atMs === null ? null : Math.floor(atMs / TRAIL_UPDATE_MS) * TRAIL_UPDATE_MS;
+      // The fade ages against local receipt time and can stay coarse.
       const fadeAtMs =
         atMs === null ? null : Math.floor(now / FADE_TICK_MS) * FADE_TICK_MS;
       const layers: Layer[] = [];

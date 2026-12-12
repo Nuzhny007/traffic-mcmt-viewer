@@ -2,7 +2,7 @@ import { ScatterplotLayer } from '@deck.gl/layers';
 import type { Color, Position } from '@deck.gl/core';
 
 import { classColor } from '../domain/classes';
-import { deadReckonInto, fadeAlpha } from '../domain/motion';
+import { fadeAlpha } from '../domain/motion';
 import type { TrackBuffer } from '../net/trackBuffer';
 
 export function createTrackPointLayer(
@@ -10,28 +10,21 @@ export function createTrackPointLayer(
   /** Slots of the tracks that pass the filter, in buffer order. */
   slots: Uint32Array,
   selectedId: number | null,
-  /** Monotonic render time, or null to draw the raw last position. */
+  /** Stream playback time, or null to draw the raw last position. */
   atMs: number | null,
-  /** Quantised time for the fade colour; slower than `atMs` on purpose. */
+  /** Quantised local time for the fade colour; slower than `atMs` on purpose. */
   fadeAtMs: number | null,
   ttlMs: number,
 ) {
   return new ScatterplotLayer<number>({
     id: 'track-points',
     data: slots,
-    // Dead reckoning moves the marker between the 10 Hz updates; the trail head
-    // uses the same function, so path and marker never disagree. The accessor
-    // writes into deck.gl's preallocated target — no array per track per frame.
+    // The buffer interpolates between the last two stream samples and falls
+    // back to dead reckoning past the newest one; the trail head uses the same
+    // function, so path and marker never disagree. The accessor writes into
+    // deck.gl's preallocated target — no array per track per frame.
     getPosition: (slot, { target }) =>
-      deadReckonInto(
-        buffer.lonAt(slot),
-        buffer.latAt(slot),
-        buffer.vxAt(slot),
-        buffer.vyAt(slot),
-        buffer.lastSeenAt(slot),
-        atMs,
-        target,
-      ) as unknown as Position,
+      buffer.writePosition(slot, atMs, target) as unknown as Position,
     getRadius: (slot) => (buffer.idAt(slot) === selectedId ? 10 : 5.5),
     radiusUnits: 'pixels',
     radiusMinPixels: 3,

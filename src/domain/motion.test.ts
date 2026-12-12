@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deadReckon,
   fadeAlpha,
+  interpolateInto,
   MAX_EXTRAPOLATION_MS,
   trailWithHead,
   type MotionTrack,
@@ -59,6 +60,72 @@ describe('deadReckon', () => {
 
   it('keeps the last fix for non-finite velocities', () => {
     expect(deadReckon(track({ velocity: [Number.NaN, 0] }), 1_100)).toEqual([LON, LAT]);
+  });
+});
+
+describe('interpolateInto', () => {
+  const previous: [number, number] = [LON, LAT];
+  const current: [number, number] = [LON + 1e-4, LAT + 1e-4];
+
+  it('returns the raw current position when animation is disabled', () => {
+    expect(
+      interpolateInto(previous[0], previous[1], 1_000, current[0], current[1], 1_100, 10, 0, null, [0, 0]),
+    ).toEqual(current);
+  });
+
+  it('interpolates linearly between two stream samples', () => {
+    const target: number[] = [0, 0];
+    interpolateInto(
+      previous[0], previous[1], 1_000,
+      current[0], current[1], 1_100,
+      10, 0, 1_050, target,
+    );
+
+    expect(target[0]).toBeCloseTo((previous[0] + current[0]) / 2, 12);
+    expect(target[1]).toBeCloseTo((previous[1] + current[1]) / 2, 12);
+  });
+
+  it('clamps to the previous sample before the interval starts', () => {
+    const target: number[] = [0, 0];
+    interpolateInto(
+      previous[0], previous[1], 1_000,
+      current[0], current[1], 1_100,
+      10, 0, 900, target,
+    );
+
+    expect(target).toEqual(previous);
+  });
+
+  it('holds the current fix when there is no previous sample', () => {
+    const target: number[] = [0, 0];
+    interpolateInto(
+      0, 0, 0,
+      current[0], current[1], 1_100,
+      10, 0, 1_050, target,
+    );
+
+    expect(target).toEqual(current);
+  });
+
+  it('extrapolates with a bounded velocity past the newest sample', () => {
+    const target: number[] = [0, 0];
+    interpolateInto(
+      previous[0], previous[1], 1_000,
+      current[0], current[1], 1_100,
+      10, 0, 1_100 + MAX_EXTRAPOLATION_MS, target,
+    );
+    const far: number[] = [0, 0];
+    interpolateInto(
+      previous[0], previous[1], 1_000,
+      current[0], current[1], 1_100,
+      10, 0, 1_100 + 10_000, far,
+    );
+
+    expect(far).toEqual(target);
+    expect(target[0] - current[0]).toBeCloseTo(
+      (10 * MAX_EXTRAPOLATION_MS) / 1000 / M_PER_DEG_LON,
+      9,
+    );
   });
 });
 

@@ -198,4 +198,89 @@ describe('TrackBuffer', () => {
     expect(track?.trail).toEqual([[6.0, 46.0]]);
     expect(track?.views.map((view) => view.cameraId)).toEqual([2]);
   });
+
+  it('maps local render time to the stream clock one frame behind', () => {
+    const buffer = new TrackBuffer();
+    expect(buffer.playbackAt(5_000)).toBeNull();
+
+    // First frame has no known period, so the default delay applies.
+    buffer.apply([update(1, [5.0, 45.0])], 'delta', 5_000, 1_000);
+    expect(buffer.playbackAt(5_000)).toBeCloseTo(900, 6);
+
+    // The second frame is 100 ms later in stream time; the clock advances by
+    // the same amount while staying one frame behind.
+    buffer.apply([update(1, [5.001, 45.0])], 'delta', 5_100, 1_100);
+    expect(buffer.sampleTimeAt(0)).toBe(1_100);
+    expect(buffer.playbackAt(5_100)).toBeCloseTo(1_000, 6);
+    expect(buffer.playbackAt(5_200)).toBeCloseTo(1_100, 6);
+
+    // A stalled stream freezes the clock instead of running away.
+    expect(buffer.playbackAt(60_000)).toBeCloseTo(1_500, 6);
+  });
+
+  it('does not stretch the interpolation delay after an idle stream', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply([update(1, [5.0, 45.0])], 'delta', 1_000, 1_000);
+    buffer.apply([update(1, [5.001, 45.0])], 'delta', 1_100, 1_100);
+    // No dirty tracks for 700 ms; the next frame is still one 100 ms tick, not
+    // a 700 ms cadence, so the render delay must stay at one frame.
+    buffer.apply([update(1, [5.002, 45.0])], 'delta', 1_800, 1_800);
+
+    expect(buffer.playbackAt(1_800)).toBeCloseTo(1_700, 6);
+  });
+
+  it('interpolates the marker between two stream samples', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply([update(1, [5.0, 45.0])], 'delta', 1_000, 1_000);
+    buffer.apply([update(1, [5.1, 45.0])], 'delta', 1_100, 1_100);
+
+    const target: number[] = [0, 0];
+    buffer.writePosition(0, 1_050, target);
+
+    expect(target[0]).toBeCloseTo(5.05, 9);
+    expect(target[1]).toBeCloseTo(45.0, 9);
+  });
+
+  it('interpolates per-camera views independently', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply(
+      [
+        update(1, [5.0, 45.0], {
+          views: [{ camera_id: 7, position: [6.0, 46.0] }],
+        }),
+      ],
+      'delta',
+      1_000,
+      1_000,
+    );
+    buffer.apply(
+      [
+        update(1, [5.1, 45.0], {
+          views: [{ camera_id: 7, position: [6.1, 46.0] }],
+        }),
+      ],
+      'delta',
+      1_100,
+      1_100,
+    );
+
+    const column = buffer.viewColumn(7);
+    const target: number[] = [0, 0];
+    buffer.writeViewPosition(0, column, 1_050, target);
+
+    expect(target[0]).toBeCloseTo(6.05, 9);
+    expect(target[1]).toBeCloseTo(46.0, 9);
+  });
+
+  it('restarts the stream clock when a replay loops backwards', () => {
+    const buffer = new TrackBuffer();
+    buffer.apply([update(1, [5.0, 45.0])], 'delta', 5_000, 90_000);
+    buffer.apply([update(1, [5.001, 45.0])], 'delta', 5_100, 90_100);
+    expect(buffer.playbackAt(5_100)).toBeCloseTo(90_000, 6);
+
+    buffer.apply([update(1, [5.0, 45.0])], 'delta', 5_200, 30_000);
+
+    // Backwards jump resets the period estimate to the default delay.
+    expect(buffer.playbackAt(5_200)).toBeCloseTo(29_900, 6);
+  });
 });

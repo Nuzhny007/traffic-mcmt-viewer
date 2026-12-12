@@ -1,3 +1,9 @@
+import {
+  DEFAULT_INTERPOLATION_DELAY_MS,
+  interpolateInto,
+  MAX_INTERPOLATION_DELAY_MS,
+  MIN_INTERPOLATION_DELAY_MS,
+} from '../domain/motion';
 import type { TrackUpdate, TrackView, Vec2 } from '../types/tracking';
 
 /** Per-camera projection of a global track, as materialized for the UI. */
@@ -40,6 +46,15 @@ const TRAIL_STRIDE = MAX_TRAIL_POINTS * 2;
 const TRAIL_EPSILON_SQ = 1e-12;
 const INITIAL_CAPACITY = 64;
 
+/**
+ * The stream clock stops advancing after this much silence. A paused replay
+ * must freeze the markers instead of extrapolating them into the distance;
+ * longer network jitter than this is rare on a local feed.
+ */
+const MAX_CLOCK_ADVANCE_MS = 500;
+/** Gaps above this are treated as a reconnect/seek, not as a frame period. */
+const MAX_FRAME_GAP_MS = 1_000;
+
 type NumericArray =
   | Float32Array
   | Float64Array
@@ -62,6 +77,12 @@ interface ViewColumn {
   readonly vy: Float32Array;
   readonly speed: Float32Array;
   readonly lastSeen: Float64Array;
+  /** Position and stream time of the previous sample, for interpolation. */
+  readonly prevLon: Float64Array;
+  readonly prevLat: Float64Array;
+  readonly prevAt: Float64Array;
+  /** Stream time of the current sample. */
+  readonly sampleAt: Float64Array;
   /** 1 when this camera currently sees the slot; 0 otherwise. */
   readonly present: Uint8Array;
   readonly trail: Float64Array;
@@ -149,11 +170,22 @@ export class TrackBuffer {
   private classCode = new Uint8Array(INITIAL_CAPACITY);
   private cameraId = new Int32Array(INITIAL_CAPACITY);
   private lastSeen = new Float64Array(INITIAL_CAPACITY);
+  /** Previous and current positions in stream time, for interpolation. */
+  private prevLon = new Float64Array(INITIAL_CAPACITY);
+  private prevLat = new Float64Array(INITIAL_CAPACITY);
+  private prevAt = new Float64Array(INITIAL_CAPACITY);
+  private sampleAt = new Float64Array(INITIAL_CAPACITY);
   private trail = new Float64Array(INITIAL_CAPACITY * TRAIL_STRIDE);
   private trailLen = new Uint8Array(INITIAL_CAPACITY);
 
   private readonly columns: ViewColumn[] = [];
   private readonly columnByCamera = new Map<number, number>();
+
+  // Stream clock: the newest `tracks_update` timestamp and the local monotonic
+  // time it arrived at. Renderers ask `playbackAt()` for the data time to draw.
+  private frameAt = 0;
+  private frameReceivedAt = 0;
+  private framePeriodMs = 0;
 
   private revision = 0;
   private latest = 0;
@@ -165,6 +197,76 @@ export class TrackBuffer {
   /** Monotonic time of the most recent applied update; 0 when empty. */
   get latestUpdateAt(): number {
     return this.latest;
+  }
+
+  /**
+   * Stream time to draw at local monotonic time `now`.
+   *
+   * The stream's own `tracks_update` timestamps are the authority, so a delayed
+   * message does not make the markers lead the video and a replay at a
+   * different speed stays in step. One frame is subtracted so the newest two
+   * samples always bracket the render time and motion can be interpolated.
+   *
+   * Returns `null` when no message carried a timestamp; callers then fall back
+   * to local receipt times (the pre-3c behaviour).
+   */
+  playbackAt(now: number): number | null {
+    if (!(this.frameAt > 0) || this.frameReceivedAt <= 0) {
+      return null;
+    }
+    const elapsed = Math.min(Math.max(now - this.frameReceivedAt, 0), MAX_CLOCK_ADVANCE_MS);
+    return this.frameAt + elapsed - this.interpolationDelayMs();
+  }
+
+  private interpolationDelayMs(): number {
+    if (!(this.framePeriodMs > 0)) {
+      return DEFAULT_INTERPOLATION_DELAY_MS;
+    }
+    return Math.min(
+      Math.max(this.framePeriodMs, MIN_INTERPOLATION_DELAY_MS),
+      MAX_INTERPOLATION_DELAY_MS,
+    );
+  }
+
+  /** Advances the stream clock from one `tracks_update` timestamp. */
+  private noteFrame(atMs: number, now: number): void {
+    if (!Number.isFinite(atMs) || atMs <= 0) {
+      return;
+    }
+
+    const previous = this.frameAt;
+    if (previous > 0 && atMs < previous) {
+      // A new gateway or a replay restart moved the clock backwards: samples
+      // from the old epoch must not be interpolated against the new one. The
+      // per-track guards (`previousAt > at`) drop stale history lazily.
+      this.frameAt = atMs;
+      this.frameReceivedAt = now;
+      this.framePeriodMs = 0;
+      return;
+    }
+
+    this.frameAt = atMs;
+    if (previous === 0) {
+      this.frameReceivedAt = now;
+      return;
+    }
+
+    const gap = atMs - previous;
+    if (gap > 0) {
+      this.frameReceivedAt = now;
+      // Only treat a gap as the frame period while it stays near the current
+      // estimate: a long silence means "no dirty tracks", not a slower stream,
+      // and must not stretch the interpolation delay.
+      if (
+        gap <= MAX_FRAME_GAP_MS &&
+        (this.framePeriodMs === 0 || gap <= this.framePeriodMs * 2)
+      ) {
+        this.framePeriodMs =
+          this.framePeriodMs === 0 ? gap : this.framePeriodMs * 0.5 + gap * 0.5;
+      }
+    }
+    // Equal timestamps (two frames of one tick) must not restart the clock,
+    // otherwise playback would freeze while the tick is in flight.
   }
 
   /** Increments on every data change; cheap change detector for the renderer. */
@@ -213,6 +315,11 @@ export class TrackBuffer {
     return this.lastSeen[slot]!;
   }
 
+  /** Stream time of the newest sample; 0 before the first timestamped update. */
+  sampleTimeAt(slot: number): number {
+    return this.sampleAt[slot]!;
+  }
+
   trailLengthAt(slot: number): number {
     return this.trailLen[slot]!;
   }
@@ -238,6 +345,47 @@ export class TrackBuffer {
       out[target + 1] = this.trail[base + i * 2 + 1]!;
     }
     return length;
+  }
+
+  /**
+   * Writes the position of `slot` at stream playback time `atMs` into `target`.
+   * Allocates nothing: the deck.gl accessors call this per marker per frame.
+   */
+  writePosition(slot: number, atMs: number | null, target: number[]): number[] {
+    return interpolateInto(
+      this.prevLon[slot]!,
+      this.prevLat[slot]!,
+      this.prevAt[slot]!,
+      this.lon[slot]!,
+      this.lat[slot]!,
+      this.sampleAt[slot]!,
+      this.vx[slot]!,
+      this.vy[slot]!,
+      atMs,
+      target,
+    );
+  }
+
+  /** Same contract as `writePosition`, for one camera projection. */
+  writeViewPosition(
+    slot: number,
+    column: number,
+    atMs: number | null,
+    target: number[],
+  ): number[] {
+    const state = this.columns[column]!;
+    return interpolateInto(
+      state.prevLon[slot]!,
+      state.prevLat[slot]!,
+      state.prevAt[slot]!,
+      state.lon[slot]!,
+      state.lat[slot]!,
+      state.sampleAt[slot]!,
+      state.vx[slot]!,
+      state.vy[slot]!,
+      atMs,
+      target,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -374,7 +522,18 @@ export class TrackBuffer {
     updates: readonly TrackUpdate[],
     mode: 'delta' | 'snapshot',
     now: number,
+    /**
+     * `tracks_update.timestamp`: the stream time these samples belong to.
+     * Omitted when the caller has no stream clock (unit tests, static data);
+     * the buffer then uses the local receipt time.
+     */
+    frameAt?: number,
   ): void {
+    if (frameAt !== undefined) {
+      this.noteFrame(frameAt, now);
+    }
+    const sampleAt = frameAt !== undefined && frameAt > 0 ? frameAt : now;
+
     if (mode === 'snapshot') {
       this.resetSlots();
     }
@@ -387,7 +546,7 @@ export class TrackBuffer {
       const existing = this.indexById.get(update.global_id);
       const slot =
         existing === undefined ? this.allocateSlot(update.global_id, now) : existing;
-      this.applyUpdate(slot, existing !== undefined, update, now);
+      this.applyUpdate(slot, existing !== undefined, update, now, sampleAt);
     }
 
     if (updates.length > 0 || mode === 'snapshot') {
@@ -412,12 +571,16 @@ export class TrackBuffer {
     this.classCode[slot] = 0;
     this.cameraId[slot] = 0;
     this.lastSeen[slot] = now;
+    this.prevAt[slot] = 0;
+    this.sampleAt[slot] = 0;
     this.trailLen[slot] = 0;
     // Slots are reused after swap-removal; clear camera visibility from the
     // previous occupant so a delta that only mentions one camera cannot leak
     // another camera's stale projection into this track.
     for (const column of this.columns) {
       column.present[slot] = 0;
+      column.prevAt[slot] = 0;
+      column.sampleAt[slot] = 0;
       column.trailLen[slot] = 0;
     }
     return slot;
@@ -428,10 +591,15 @@ export class TrackBuffer {
     existed: boolean,
     update: TrackUpdate,
     now: number,
+    sampleAt: number,
   ): void {
     const position = update.position;
+    this.prevLon[slot] = this.lon[slot]!;
+    this.prevLat[slot] = this.lat[slot]!;
+    this.prevAt[slot] = this.sampleAt[slot]!;
     this.lon[slot] = position[0];
     this.lat[slot] = position[1];
+    this.sampleAt[slot] = sampleAt;
 
     if (update.velocity) {
       this.vx[slot] = update.velocity[0];
@@ -463,7 +631,7 @@ export class TrackBuffer {
 
     if (update.views && update.views.length > 0) {
       for (const view of update.views) {
-        this.applyView(slot, view, now);
+        this.applyView(slot, view, now, sampleAt);
       }
     } else {
       this.applyView(
@@ -476,19 +644,29 @@ export class TrackBuffer {
           trail: update.trail,
         },
         now,
+        sampleAt,
       );
     }
   }
 
   /** Merges one camera projection; absent cameras keep their previous state. */
-  private applyView(slot: number, view: TrackView, now: number): void {
+  private applyView(
+    slot: number,
+    view: TrackView,
+    now: number,
+    sampleAt: number,
+  ): void {
     const column = this.ensureColumn(view.camera_id);
     const existed = column.present[slot] === 1;
     const position = view.position;
 
     column.present[slot] = 1;
+    column.prevLon[slot] = column.lon[slot]!;
+    column.prevLat[slot] = column.lat[slot]!;
+    column.prevAt[slot] = column.sampleAt[slot]!;
     column.lon[slot] = position[0];
     column.lat[slot] = position[1];
+    column.sampleAt[slot] = sampleAt;
 
     if (view.velocity) {
       column.vx[slot] = view.velocity[0];
@@ -545,6 +723,10 @@ export class TrackBuffer {
       vy: new Float32Array(this.capacity),
       speed: new Float32Array(this.capacity),
       lastSeen: new Float64Array(this.capacity),
+      prevLon: new Float64Array(this.capacity),
+      prevLat: new Float64Array(this.capacity),
+      prevAt: new Float64Array(this.capacity),
+      sampleAt: new Float64Array(this.capacity),
       present: new Uint8Array(this.capacity),
       trail: new Float64Array(this.capacity * TRAIL_STRIDE),
       trailLen: new Uint8Array(this.capacity),
@@ -568,6 +750,10 @@ export class TrackBuffer {
     this.classCode = grow(this.classCode, next);
     this.cameraId = grow(this.cameraId, next);
     this.lastSeen = grow(this.lastSeen, next);
+    this.prevLon = grow(this.prevLon, next);
+    this.prevLat = grow(this.prevLat, next);
+    this.prevAt = grow(this.prevAt, next);
+    this.sampleAt = grow(this.sampleAt, next);
     // Trail rows are slot-major, so the prefix keeps its offsets when the
     // capacity (and therefore the total length) changes.
     this.trail = grow(this.trail, next * TRAIL_STRIDE);
@@ -583,6 +769,10 @@ export class TrackBuffer {
         vy: grow(column.vy, next),
         speed: grow(column.speed, next),
         lastSeen: grow(column.lastSeen, next),
+        prevLon: grow(column.prevLon, next),
+        prevLat: grow(column.prevLat, next),
+        prevAt: grow(column.prevAt, next),
+        sampleAt: grow(column.sampleAt, next),
         present: grow(column.present, next),
         trail: grow(column.trail, next * TRAIL_STRIDE),
         trailLen: grow(column.trailLen, next),
@@ -655,6 +845,9 @@ export class TrackBuffer {
 
   clear(): void {
     this.latest = 0;
+    this.frameAt = 0;
+    this.frameReceivedAt = 0;
+    this.framePeriodMs = 0;
     if (this.count === 0) {
       return;
     }
@@ -686,6 +879,10 @@ export class TrackBuffer {
       this.classCode[slot] = this.classCode[last]!;
       this.cameraId[slot] = this.cameraId[last]!;
       this.lastSeen[slot] = this.lastSeen[last]!;
+      this.prevLon[slot] = this.prevLon[last]!;
+      this.prevLat[slot] = this.prevLat[last]!;
+      this.prevAt[slot] = this.prevAt[last]!;
+      this.sampleAt[slot] = this.sampleAt[last]!;
       this.trailLen[slot] = this.trailLen[last]!;
       this.indexById.set(this.ids[slot]!, slot);
 
@@ -696,6 +893,10 @@ export class TrackBuffer {
         column.vy[slot] = column.vy[last]!;
         column.speed[slot] = column.speed[last]!;
         column.lastSeen[slot] = column.lastSeen[last]!;
+        column.prevLon[slot] = column.prevLon[last]!;
+        column.prevLat[slot] = column.prevLat[last]!;
+        column.prevAt[slot] = column.prevAt[last]!;
+        column.sampleAt[slot] = column.sampleAt[last]!;
         column.present[slot] = column.present[last]!;
         column.trailLen[slot] = column.trailLen[last]!;
         column.trail.copyWithin(

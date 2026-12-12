@@ -10,11 +10,21 @@ export interface MotionTrack {
 }
 
 /**
- * Upper bound on dead reckoning. Frames arrive at 10 Hz, so a short window hides
+ * Upper bound on extrapolation. Frames arrive at 10 Hz, so a short window hides
  * the step between updates; extrapolating further would show a car driving
  * through an intersection it never reached.
  */
 export const MAX_EXTRAPOLATION_MS = 150;
+
+/** Player delay assumed before the frame period is known (one 10 Hz tick). */
+export const DEFAULT_INTERPOLATION_DELAY_MS = 100;
+/** Never interpolate over a shorter window: below that a marker barely moves. */
+export const MIN_INTERPOLATION_DELAY_MS = 60;
+/**
+ * Longest delay used for interpolation. A backend that sends sparse updates
+ * would otherwise put the whole scene seconds behind the video.
+ */
+export const MAX_INTERPOLATION_DELAY_MS = 250;
 
 /** Below this speed the direction is noise, so the position is not moved. */
 const MIN_SPEED_MPS = 0.1;
@@ -80,6 +90,57 @@ export function deadReckonInto(
   target[0] = lon + (vx * dt) / metersPerDegLon;
   target[1] = lat + (vy * dt) / METERS_PER_DEG_LAT;
   return target;
+}
+
+/**
+ * Position between the two most recent stream samples.
+ *
+ * The stream clock intentionally runs one frame behind the newest update, so
+ * `atMs` normally falls inside `[previousAt, at]`: the marker is then a linear
+ * interpolation between two real observations instead of a guess along a noisy
+ * velocity vector. Past the newest sample the position is extrapolated for at
+ * most {@link MAX_EXTRAPOLATION_MS}, which covers a late or missing frame.
+ *
+ * `atMs === null` (animation disabled) and a missing previous sample both fall
+ * back to the raw current position.
+ */
+export function interpolateInto(
+  previousLon: number,
+  previousLat: number,
+  previousAt: number,
+  lon: number,
+  lat: number,
+  at: number,
+  vx: number,
+  vy: number,
+  atMs: number | null,
+  target: number[],
+): number[] {
+  target[0] = lon;
+  target[1] = lat;
+  if (atMs === null) {
+    return target;
+  }
+
+  if (previousAt > 0 && at > previousAt && atMs < at) {
+    const fraction = (atMs - previousAt) / (at - previousAt);
+    if (fraction <= 0) {
+      target[0] = previousLon;
+      target[1] = previousLat;
+    } else {
+      target[0] = previousLon + (lon - previousLon) * fraction;
+      target[1] = previousLat + (lat - previousLat) * fraction;
+    }
+    return target;
+  }
+
+  if (atMs <= at) {
+    // Between samples but without a usable previous one (first update, clock
+    // reset): hold the newest fix instead of guessing where the old one was.
+    return target;
+  }
+
+  return deadReckonInto(lon, lat, vx, vy, at, atMs, target);
 }
 
 /** True when `head` is far enough from `tail` to be worth appending. */

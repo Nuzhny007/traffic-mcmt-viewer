@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { appConfig } from '../config';
 import { nowMs } from '../domain/clock';
-import { deadReckonInto, fadeAlpha } from '../domain/motion';
+import { fadeAlpha } from '../domain/motion';
 import { useTranslation } from '../i18n/useTranslation';
 import { trackBuffer } from '../net/feed';
 import { MAX_TRAIL_POINTS } from '../net/trackBuffer';
@@ -81,8 +81,8 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
     const trailScratch = new Float64Array(MAX_TRAIL_POINTS * 2);
     const head: [number, number] = [0, 0];
 
-    const syncPlayback = (video: HTMLVideoElement): void => {
-      const expected = expectedVideoTime();
+    const syncPlayback = (video: HTMLVideoElement, dataMs: number | null): void => {
+      const expected = expectedVideoTime(dataMs);
       if (expected === null) {
         return;
       }
@@ -230,8 +230,12 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
       if (!video || !canvas) {
         return;
       }
+      const now = nowMs();
+      // Stream playback time: the video and the overlay must use the same data
+      // time, one frame behind the newest update so positions interpolate.
+      const playback = trackBuffer.playbackAt(now);
       if (enabled) {
-        syncPlayback(video);
+        syncPlayback(video, playback);
       }
 
       const ctx = canvas.getContext('2d');
@@ -257,8 +261,8 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
         return;
       }
 
-      const now = nowMs();
       const ttl = Math.min(appConfig.trackTtlMs, DEMO_TRACK_TTL_MS);
+      const atMs = playback ?? now;
       // Camera columns can appear after the effect starts (the feed connects
       // later), so resolve the column on every frame instead of once.
       const column = trackBuffer.viewColumn(camera.cameraId);
@@ -274,18 +278,6 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
           continue;
         }
 
-        const lon = hasView
-          ? trackBuffer.viewLonAt(slot, column)
-          : trackBuffer.lonAt(slot);
-        const lat = hasView
-          ? trackBuffer.viewLatAt(slot, column)
-          : trackBuffer.latAt(slot);
-        const vx = hasView
-          ? trackBuffer.viewVxAt(slot, column)
-          : trackBuffer.vxAt(slot);
-        const vy = hasView
-          ? trackBuffer.viewVyAt(slot, column)
-          : trackBuffer.vyAt(slot);
         const speedKmh = hasView
           ? trackBuffer.viewSpeedAt(slot, column)
           : trackBuffer.speedAt(slot);
@@ -301,7 +293,11 @@ export function VideoPanel({ camera, enabled, onReady }: VideoPanelProps) {
           ? trackBuffer.writeViewTrail(slot, column, trailScratch, 0, 2)
           : trackBuffer.writeTrail(slot, trailScratch, 0, 2);
         const alpha = fadeAlpha(ageMs, ttl);
-        deadReckonInto(lon, lat, vx, vy, lastSeen, now, head);
+        if (hasView) {
+          trackBuffer.writeViewPosition(slot, column, atMs, head);
+        } else {
+          trackBuffer.writePosition(slot, atMs, head);
+        }
         const projected = project(
           homography,
           head[0],

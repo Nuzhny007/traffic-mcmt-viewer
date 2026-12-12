@@ -24,7 +24,7 @@ export interface DemoScene {
   /**
    * Protocol timestamp of video position 0: the exporter's
    * `--start-epoch-ms` plus `--start-frame / fps * 1000`. The video player
-   * seeks to `(track timestamp - epochMs) / 1000`.
+   * seeks to `(playback time - epochMs) / 1000`, clamped to the clip start.
    */
   epochMs: number;
   cameras: readonly DemoCamera[];
